@@ -39,7 +39,7 @@ func main() {
 func cmdNew(args []string) {
 	fs := flag.NewFlagSet("new", flag.ExitOnError)
 	tmplName := fs.String("t", "default", "")
-	outputDir := fs.String("d", ".", "")
+	outputDir := fs.String("d", "jots", "")
 	fs.Parse(args)
 
 	title := strings.Join(fs.Args(), " ")
@@ -70,6 +70,9 @@ func cmdNew(args []string) {
 	result := replaceVars(string(content), vars)
 
 	slug := slugify(title)
+	if err := os.MkdirAll(*outputDir, 0755); err != nil {
+		fatal("cannot create output directory: %v", err)
+	}
 	outPath := resolveFilename(*outputDir, slug)
 	absPath, _ := filepath.Abs(outPath)
 

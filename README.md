@@ -18,20 +18,22 @@ jots new [flags] title
 
 - `title` -- becomes the filename and `{{title}}` in the template (default: template
   name)
-- `-d path` -- where to write the file (default: current directory)
+- `-d path` -- where to write the file (default: `./jots/`)
 - `-t name` -- template to use (default: `default`)
 
 ### Examples
 
 ```
-jots new                            # ./no-name-jot.md
-jots new meeting                    # ./meeting.md
-jots new file with long title       # ./file-with-long-title.md
+jots new                            # ./jots/default.md
+jots new meeting                    # ./jots/meeting.md
+jots new file with long title       # ./jots/file-with-long-title.md
 jots new -d ~/notes meeting         # ~/notes/meeting.md
-jots new -t standup retro           # ./retro.md using standup template
+jots new -t standup retro           # ./jots/retro.md using standup template
 ```
 
 If the file already exists, a counter is appended: `meeting-2.md`, `meeting-3.md`.
+The output directory is created if it does not exist. Run `jots new` from the project
+root to keep its notes together; the command does not search for a project root.
 
 ### Jot faster with an alias
 
@@ -53,6 +55,12 @@ jots prune          # remove stale entries from the index
 ```
 
 Use `jots mv <src> <dst>` as normal `mv` UNIX command to keep the index aware.
+
+To promote a note into a project document, move it out of `jots/` with `jots mv`,
+for example `jots mv jots/meeting.md docs/meeting.md`. The destination directory
+must already exist. The index follows the moved file, and the file can then be
+tracked by Git according to the project's ignore rules. Choose a destination
+filename that does not already exist; `jots mv` can replace an existing file.
 
 In case you forget to use `jots mv` and moved a file with the UNIX command, you can
 always re-add them with `jots add` and then `jots prune` to remove stales from the
