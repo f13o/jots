@@ -20,6 +20,7 @@ jots new [flags] title
   name)
 - `-d path` -- where to write the file (default: `./jots/`)
 - `-t name` -- template to use (default: `default`)
+- `--no-editor` -- create and index the note, then print its path without opening an editor
 
 ### Examples
 

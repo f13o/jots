@@ -43,6 +43,7 @@ func cmdNew(args []string) {
 	fs := flag.NewFlagSet("new", flag.ExitOnError)
 	tmplName := fs.String("t", "default", "")
 	outputDir := fs.String("d", "jots", "")
+	noEditor := fs.Bool("no-editor", false, "print the new note path without opening an editor")
 	fs.Parse(args)
 
 	title := strings.Join(fs.Args(), " ")
@@ -105,6 +106,11 @@ func cmdNew(args []string) {
 		Size:     info.Size(),
 	})
 	saveIndex(home, index)
+
+	if *noEditor {
+		fmt.Println(outPath)
+		return
+	}
 
 	editor := editorCmd()
 	if editor == "" {
