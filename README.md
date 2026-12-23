@@ -20,7 +20,8 @@ jots new [flags] title
   name)
 - `-d path` -- where to write the file (default: `./jots/`)
 - `-t name` -- template to use (default: `default`)
-- `--no-editor` -- create and index the note, then print its path without opening an editor
+- `--no-editor` -- create and index the note, then print its path without opening an
+  editor
 
 ### Examples
 
@@ -83,6 +84,28 @@ filename that does not already exist; `jots mv` can replace an existing file.
 In case you forget to use `jots mv` and moved a file with the UNIX command, you can
 always re-add them with `jots add` and then `jots prune` to remove stales from the
 index.
+
+## Lint notes
+
+```text
+jots lint                  # check the current project
+jots lint jots/meeting.md  # check one file
+jots lint jots/            # check all .md files recursively, including unindexed notes
+jots ls --lint -p .        # list project notes and annotate any issues
+```
+
+With no path, `jots lint` checks all existing notes indexed for the current
+project, including notes moved into `docs/`. It also checks unindexed Markdown
+files under the project's `jots/` directory recursively. Each file is checked
+once. The project root is the Git root or the current directory outside Git.
+
+`jots lint` prints only findings and exits with status 1 if it finds any.
+It reports missing or unclosed frontmatter and invalid tags. Tags are optional.
+Linting a path leaves the notes and index unchanged.
+
+`jots ls` prints plain paths by default. Add `--lint` to append findings such as
+`[no frontmatter]` to matching paths. The listing still includes clean notes
+and exits successfully when there are findings.
 
 ## Templates
 

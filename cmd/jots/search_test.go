@@ -31,6 +31,42 @@ func TestParseTags(t *testing.T) {
 	}
 }
 
+func TestLsMissingFrontmatter(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, "note.md")
+	if err := os.WriteFile(path, []byte("# Note"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveIndex(home, []indexEntry{{
+		Path: path, Root: home, Modified: info.ModTime().UnixNano(), Size: info.Size(),
+	}})
+
+	var out strings.Builder
+	cmdLs(nil, &out)
+	if got := out.String(); got != "~/note.md\n" {
+		t.Fatalf("plain listing = %q", got)
+	}
+	out.Reset()
+	cmdLs([]string{"--lint"}, &out)
+	if got := out.String(); got != "~/note.md [no frontmatter]\n" {
+		t.Fatalf("listing with old index = %q", got)
+	}
+
+	if err := os.WriteFile(path, []byte("---\ntitle: Note\n---\n# Note"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	cmdLs([]string{"--lint"}, &out)
+	if got := out.String(); got != "~/note.md\n" {
+		t.Fatalf("listing after adding frontmatter = %q", got)
+	}
+}
+
 func TestFilterUnion(t *testing.T) {
 	projects, err := parseFilter("afp, iam")
 	if err != nil || !matchesProject("/work/iam", projects, "") || matchesProject("/work/jots", projects, "") {

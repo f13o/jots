@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +20,7 @@ const jotsDir = ".jots"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: jots <command> [args]\n\ncommands:\n  new      create a note from a template\n  add      index an existing note\n  mv       move/rename a note\n  ls       list indexed notes (-p projects, -t tags, -re pattern)\n  prune    remove stale entries from the index\n  reindex  re-index notes at a given path")
+		fmt.Fprintln(os.Stderr, "usage: jots <command> [args]\n\ncommands:\n  new      create a note from a template\n  add      index an existing note\n  mv       move/rename a note\n  ls       list indexed notes (-p projects, -t tags, -re pattern, --lint)\n  lint     check notes in the current project or at a path\n  prune    remove stale entries from the index\n  reindex  re-index notes at a given path")
 		os.Exit(1)
 	}
 
@@ -31,7 +32,11 @@ func main() {
 	case "mv":
 		cmdMv(os.Args[2:])
 	case "ls":
-		cmdLs(os.Args[2:])
+		cmdLs(os.Args[2:], os.Stdout)
+	case "lint":
+		if cmdLint(os.Args[2:], os.Stdout) {
+			os.Exit(1)
+		}
 	case "prune":
 		cmdPrune(os.Args[2:])
 	default:
@@ -220,11 +225,12 @@ func cmdMv(args []string) {
 	fmt.Println(displayPath(dst, home))
 }
 
-func cmdLs(args []string) {
+func cmdLs(args []string, out io.Writer) {
 	fs := flag.NewFlagSet("ls", flag.ExitOnError)
 	pattern := fs.String("re", "", "")
 	projects := fs.String("p", "", "")
 	tags := fs.String("t", "", "")
+	lint := fs.Bool("lint", false, "annotate notes with frontmatter issues")
 	fs.Parse(args)
 	if len(fs.Args()) > 0 {
 		fatal("unexpected arguments: %s", strings.Join(fs.Args(), " "))
@@ -273,6 +279,17 @@ func cmdLs(args []string) {
 		if !matchesProject(e.Root, projectFilter, currentRoot) {
 			continue
 		}
+		path := displayPath(e.Path, home)
+		if *lint {
+			tags, issue, err := lintNote(e.Path)
+			if err != nil && !os.IsNotExist(err) {
+				fatal("%v", err)
+			}
+			if matchesTag(tags, tagFilter) {
+				paths = append(paths, path+lintSuffix(issue, out))
+			}
+			continue
+		}
 		exists, updated, err := refreshMetadata(e)
 		if err != nil {
 			fatal("%s: %v", e.Path, err)
@@ -284,13 +301,13 @@ func cmdLs(args []string) {
 		if !exists && len(tagFilter) > 0 {
 			continue
 		}
-		paths = append(paths, displayPath(e.Path, home))
+		paths = append(paths, path)
 	}
 	if changed {
 		saveIndex(home, index)
 	}
 	for _, path := range paths {
-		fmt.Println(path)
+		fmt.Fprintln(out, path)
 	}
 }
 

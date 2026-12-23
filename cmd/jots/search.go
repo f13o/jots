@@ -98,11 +98,16 @@ func readTags(path string) ([]string, error) {
 	return parseTags(string(source))
 }
 
+func hasFrontmatter(source string) bool {
+	first, _, _ := strings.Cut(source, "\n")
+	return strings.TrimSpace(first) == "---"
+}
+
 func parseTags(source string) ([]string, error) {
-	lines := strings.Split(source, "\n")
-	if strings.TrimSpace(lines[0]) != "---" {
+	if !hasFrontmatter(source) {
 		return nil, nil
 	}
+	lines := strings.Split(source, "\n")
 	var tags []string
 	seenKey := false
 	for lineNumber, original := range lines[1:] {
