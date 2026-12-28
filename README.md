@@ -157,6 +157,8 @@ The viewer groups existing files from `~/.jots/index.json` by project and render
 the selected Markdown note. Select one or more **Tags** in the sidebar to show a
 group for each selected tag. Notes appear in every matching group. Use **Clear
 Filter** to return to projects and **Reload** to pick up changes to the index.
+Right-click a note in the sidebar and choose **Copy File Path** to copy its
+absolute path.
 
 Link icons show where a click will open the destination. **◫** opens Markdown
 beside the current note, **▤** previews other local files with macOS Quick Look,

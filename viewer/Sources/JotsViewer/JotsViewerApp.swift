@@ -356,6 +356,13 @@ private enum MarkdownDocument {
     }
 }
 
+@MainActor
+private func copyToClipboard(_ value: String) {
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    pasteboard.setString(value, forType: .string)
+}
+
 private struct MarkdownContent: NSViewRepresentable {
     let document: NSAttributedString
     @Environment(\.openURL) private var openURL
@@ -412,9 +419,7 @@ private struct MarkdownContent: NSViewRepresentable {
 
         @objc private func copyValue(_ sender: NSMenuItem) {
             guard let value = sender.representedObject as? String else { return }
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(value, forType: .string)
+            copyToClipboard(value)
         }
     }
 
@@ -828,6 +833,11 @@ private struct ContentView: View {
                             }
                             .tag(note)
                             .help(note.path)
+                            .contextMenu {
+                                Button(String(localized: "Copy File Path", bundle: .viewer), systemImage: "doc.on.doc") {
+                                    copyToClipboard(note.path)
+                                }
+                            }
                         }
                     } header: {
                         Text(group.name)
