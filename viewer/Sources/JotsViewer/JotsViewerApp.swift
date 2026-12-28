@@ -2,6 +2,16 @@ import AppKit
 import Foundation
 import SwiftUI
 
+private extension Bundle {
+    static let viewer: Bundle = {
+        let bundle = Bundle.module
+        let languages = Bundle.preferredLocalizations(from: bundle.localizations, forPreferences: Locale.preferredLanguages)
+        guard let language = languages.first,
+              let url = bundle.url(forResource: language, withExtension: "lproj") else { return bundle }
+        return Bundle(url: url) ?? bundle
+    }()
+}
+
 private struct IndexEntry: Decodable {
     let path: String
     let title: String?
@@ -61,7 +71,9 @@ private struct NoteIndex {
             let title = [frontmatterTitle, entry.title, URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .first(where: { !$0.isEmpty }) ?? path
-            let location = directory == projectPath ? "Raíz del proyecto" : String(directory.dropFirst(projectPath.count + 1))
+            let location = directory == projectPath
+                ? String(localized: "Project root", bundle: .viewer)
+                : String(directory.dropFirst(projectPath.count + 1))
             projects[projectPath, default: []].append(NoteEntry(path: path, title: title, location: location, tag: nil))
 
             let project = URL(fileURLWithPath: projectPath).lastPathComponent
@@ -280,8 +292,8 @@ private enum FrontmatterError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unclosed: "El frontmatter YAML no tiene cierre."
-        case .invalid(let message): "No se pudo leer el frontmatter YAML: \(message)"
+        case .unclosed: String(localized: "The YAML frontmatter is missing its closing delimiter.", bundle: .viewer)
+        case .invalid(let message): String(localized: "Could not read YAML frontmatter: \(message)", bundle: .viewer)
         }
     }
 }
@@ -298,14 +310,14 @@ private enum FrontmatterParser {
             if line.isEmpty || line.hasPrefix("#") { continue }
             guard lines[index - 1].first?.isWhitespace != true,
                   let colon = line.firstIndex(of: ":") else {
-                throw FrontmatterError.invalid("línea \(index): se esperaba una clave y un valor")
+                throw FrontmatterError.invalid(String(localized: "line \(index): expected a key and a value", bundle: .viewer))
             }
             let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
             guard !key.isEmpty else {
-                throw FrontmatterError.invalid("línea \(index): la clave está vacía")
+                throw FrontmatterError.invalid(String(localized: "line \(index): empty key", bundle: .viewer))
             }
             guard !fields.contains(where: { $0.key == key }) else {
-                throw FrontmatterError.invalid("línea \(index): la clave \(key) está duplicada")
+                throw FrontmatterError.invalid(String(localized: "line \(index): duplicate key \(key)", bundle: .viewer))
             }
             let raw = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
             let value: String
@@ -348,18 +360,18 @@ private enum FrontmatterParser {
         if value.hasPrefix("\"") {
             guard let data = value.data(using: .utf8),
                   let decoded = try? JSONDecoder().decode(String.self, from: data) else {
-                throw FrontmatterError.invalid("línea \(line): cadena entre comillas inválida")
+                throw FrontmatterError.invalid(String(localized: "line \(line): invalid quoted string", bundle: .viewer))
             }
             return decoded
         }
         if value.hasPrefix("'") {
             guard value.count >= 2, value.hasSuffix("'") else {
-                throw FrontmatterError.invalid("línea \(line): cadena entre comillas inválida")
+                throw FrontmatterError.invalid(String(localized: "line \(line): invalid quoted string", bundle: .viewer))
             }
             return String(value.dropFirst().dropLast()).replacingOccurrences(of: "''", with: "'")
         }
         if value.hasPrefix("[") || value.hasPrefix("{") || value.hasPrefix("!") || value.hasPrefix("&") || value.hasPrefix("*") {
-            throw FrontmatterError.invalid("línea \(line): estructura YAML no soportada")
+            throw FrontmatterError.invalid(String(localized: "line \(line): unsupported YAML structure", bundle: .viewer))
         }
         if let comment = value.firstIndex(of: "#"), comment > value.startIndex,
            value[value.index(before: comment)].isWhitespace {
@@ -413,11 +425,12 @@ private struct NoteDetail: View {
             .padding(32)
         }
         .toolbar {
-            Button("Mostrar en Finder", systemImage: "folder") {
+            let revealTitle = String(localized: "Reveal in Finder", bundle: .viewer)
+            Button(revealTitle, systemImage: "folder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
             }
-            .help("Mostrar en Finder")
-            Button("Metadatos", systemImage: "sidebar.right") { showsMetadata.toggle() }
+            .help(revealTitle)
+            Button(String(localized: "Metadata", bundle: .viewer), systemImage: "sidebar.right") { showsMetadata.toggle() }
                 .disabled(metadata.isEmpty)
         }
         .inspector(isPresented: $showsMetadata) {
@@ -472,7 +485,10 @@ private struct ContentView: View {
             showsTagFilter.toggle()
         } label: {
             HStack {
-                Label(selectedTags.isEmpty ? "Tags" : "Tags (\(selectedTags.count))", systemImage: "tag")
+                let title = selectedTags.isEmpty
+                    ? String(localized: "Tags", bundle: .viewer)
+                    : String(localized: "Tags (\(selectedTags.count))", bundle: .viewer)
+                Label(title, systemImage: "tag")
                 Spacer()
                 Image(systemName: "chevron.down").font(.caption)
             }
@@ -486,7 +502,7 @@ private struct ContentView: View {
                 }
                 .frame(maxHeight: 300)
                 Divider()
-                Button("Limpiar filtro") { selectedTags.removeAll() }
+                Button(String(localized: "Clear Filter", bundle: .viewer)) { selectedTags.removeAll() }
                     .disabled(selectedTags.isEmpty)
             }
             .frame(width: 220)
@@ -550,18 +566,26 @@ private struct ContentView: View {
             .safeAreaInset(edge: .top, spacing: 0) { tagFilter }
             .navigationTitle("Jots")
             .toolbar {
-                Button("Recargar", systemImage: "arrow.clockwise", action: reload)
+                Button(String(localized: "Reload", bundle: .viewer), systemImage: "arrow.clockwise", action: reload)
             }
             .frame(minWidth: 280)
         } detail: {
             if let note = selection {
                 NoteDetail(path: note.path, title: note.title)
             } else if let errorMessage {
-                ContentUnavailableView("No se pudo leer el índice", systemImage: "exclamationmark.triangle", description: Text(errorMessage))
+                ContentUnavailableView(
+                    String(localized: "Could not read the index", bundle: .viewer),
+                    systemImage: "exclamationmark.triangle",
+                    description: Text(errorMessage)
+                )
             } else if groups.isEmpty {
-                ContentUnavailableView("No hay notas indexadas", systemImage: "note.text", description: Text("Las notas añadidas con jots aparecerán aquí."))
+                ContentUnavailableView(
+                    String(localized: "No indexed notes", bundle: .viewer),
+                    systemImage: "note.text",
+                    description: Text("Notes added with jots will appear here.", bundle: .viewer)
+                )
             } else {
-                ContentUnavailableView("Selecciona una nota", systemImage: "note.text")
+                ContentUnavailableView(String(localized: "Select a note", bundle: .viewer), systemImage: "note.text")
             }
         }
         .frame(minWidth: 760, minHeight: 500)

@@ -1,0 +1,186 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Clear Filter" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limpiar filtro"
+          }
+        }
+      }
+    },
+    "Could not read the index" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el índice"
+          }
+        }
+      }
+    },
+    "Could not read YAML frontmatter: %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el frontmatter YAML: %@"
+          }
+        }
+      }
+    },
+    "line %lld: duplicate key %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "línea %lld: la clave %@ está duplicada"
+          }
+        }
+      }
+    },
+    "line %lld: empty key" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "línea %lld: la clave está vacía"
+          }
+        }
+      }
+    },
+    "line %lld: expected a key and a value" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "línea %lld: se esperaba una clave y un valor"
+          }
+        }
+      }
+    },
+    "line %lld: invalid quoted string" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "línea %lld: cadena entre comillas inválida"
+          }
+        }
+      }
+    },
+    "line %lld: unsupported YAML structure" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "línea %lld: estructura YAML no soportada"
+          }
+        }
+      }
+    },
+    "Metadata" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metadatos"
+          }
+        }
+      }
+    },
+    "No indexed notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay notas indexadas"
+          }
+        }
+      }
+    },
+    "Notes added with jots will appear here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas añadidas con jots aparecerán aquí."
+          }
+        }
+      }
+    },
+    "Project root" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raíz del proyecto"
+          }
+        }
+      }
+    },
+    "Reload" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recargar"
+          }
+        }
+      }
+    },
+    "Reveal in Finder" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar en Finder"
+          }
+        }
+      }
+    },
+    "Select a note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecciona una nota"
+          }
+        }
+      }
+    },
+    "Tags" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiquetas"
+          }
+        }
+      }
+    },
+    "Tags (%lld)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiquetas (%lld)"
+          }
+        }
+      }
+    },
+    "The YAML frontmatter is missing its closing delimiter." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El frontmatter YAML no tiene cierre."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
