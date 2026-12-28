@@ -166,6 +166,11 @@ link to a missing or unreadable local file.
 Local file links in either Markdown pane replace the preview. Drag the divider
 to resize the panes or use **Close Preview** to return to the main note.
 
+Link to a line with `[detail](note.md#L12)`, a range with `note.md#L12-L16`,
+or several passages with `note.md#L12-L16,L24,L30-L32`. Count from line 1
+of the file, including frontmatter and blank lines. The preview scrolls to
+the first match and highlights all matches for three seconds.
+
 Right-click a local link to open the file, copy its path, or reveal it in
 Finder. Disabled links still offer **Copy File Path**. Right-click a web
 link to open it in your browser or copy its URL.

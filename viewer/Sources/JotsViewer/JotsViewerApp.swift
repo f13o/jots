@@ -124,6 +124,18 @@ private extension URL {
         ["md", "markdown", "mdown"].contains(pathExtension.lowercased())
     }
 
+    func previewLines(after offset: Int) -> [ClosedRange<Int>] {
+        guard let fragment = fragment(percentEncoded: false) else { return [] }
+        var ranges: [ClosedRange<Int>] = []
+        for part in fragment.split(separator: ",", omittingEmptySubsequences: false) {
+            guard let match = part.wholeMatch(of: /L([0-9]+)(?:-L([0-9]+))?/),
+                  let start = Int(match.1), start > 0,
+                  let end = Int(match.2 ?? match.1), end >= start else { return [] }
+            ranges.append((start - offset)...(end - offset))
+        }
+        return ranges
+    }
+
     var isWebLink: Bool {
         guard let scheme = scheme?.lowercased() else { return false }
         return scheme == "http" || scheme == "https"
@@ -139,6 +151,7 @@ private extension URL {
 
 private extension NSAttributedString.Key {
     static let disabledLink = NSAttributedString.Key("JotsDisabledLink")
+    static let previewHighlight = NSAttributedString.Key("JotsPreviewHighlight")
 }
 
 @MainActor
@@ -152,8 +165,11 @@ private enum MarkdownDocument {
         NSColor(calibratedWhite: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 1 : 0, alpha: 0.05)
     }
 
-    static func parse(_ source: String, baseURL: URL, title: String?) throws -> NSAttributedString {
-        let parsed = try AttributedString(markdown: source, options: .init(interpretedSyntax: .full), baseURL: baseURL)
+    static func parse(_ source: String, url: URL, title: String?, lineOffset: Int) throws -> NSAttributedString {
+        let lines = url.previewLines(after: lineOffset)
+        let options = AttributedString.MarkdownParsingOptions(appliesSourcePositionAttributes: !lines.isEmpty)
+        let baseURL = URL(fileURLWithPath: url.path).deletingLastPathComponent()
+        let parsed = try AttributedString(markdown: source, options: options, baseURL: baseURL)
         let document = NSMutableAttributedString()
         if let title {
             let style = NSMutableParagraphStyle()
@@ -243,7 +259,7 @@ private enum MarkdownDocument {
             ]
             let paragraph = NSMutableAttributedString(string: marker, attributes: attributes)
             if leaf.kind != .thematicBreak {
-                appendInline(parsed[range], to: paragraph, font: font, attributes: attributes)
+                appendInline(parsed[range], to: paragraph, font: font, attributes: attributes, source: source, lines: lines)
             }
             if !paragraph.string.hasSuffix("\n") {
                 paragraph.append(NSAttributedString(string: "\n", attributes: attributes))
@@ -267,7 +283,8 @@ private enum MarkdownDocument {
     }
 
     private static func appendInline(_ text: AttributedSubstring, to paragraph: NSMutableAttributedString,
-                                     font: NSFont, attributes: [NSAttributedString.Key: Any]) {
+                                     font: NSFont, attributes: [NSAttributedString.Key: Any],
+                                     source: String, lines: [ClosedRange<Int>]) {
         var previousLink: URL?
         for run in text.runs {
             var values = attributes
@@ -304,7 +321,26 @@ private enum MarkdownDocument {
             }
             previousLink = run.link
             values[.font] = runFont
-            paragraph.append(NSAttributedString(string: String(text[run.range].characters), attributes: values))
+            let content = String(text[run.range].characters)
+            let start = paragraph.length
+            paragraph.append(NSAttributedString(string: content, attributes: values))
+            guard let position = run.markdownSourcePosition,
+                  lines.contains(where: { $0.overlaps(position.startLine...position.endLine) }) else { continue }
+            if case .codeBlock = run.presentationIntent?.components.first?.kind, let range = Range(position, in: source) {
+                let fenced = source[range].hasPrefix("```") || source[range].hasPrefix("~~~")
+                var line = position.startLine + (fenced ? 1 : 0)
+                content.enumerateSubstrings(in: content.startIndex..., options: .byLines) { _, range, _, _ in
+                    if lines.contains(where: { $0.contains(line) }) {
+                        var target = NSRange(range, in: content)
+                        target.location += start
+                        paragraph.addAttribute(.previewHighlight, value: true, range: target)
+                    }
+                    line += 1
+                }
+            } else {
+                let target = NSRange(location: start, length: paragraph.length - start)
+                paragraph.addAttribute(.previewHighlight, value: true, range: target)
+            }
         }
     }
 
@@ -411,6 +447,26 @@ private struct MarkdownContent: NSViewRepresentable {
         view.textStorage?.setAttributedString(document)
         view.setSelectedRange(NSRange(location: 0, length: 0))
         view.scrollToBeginningOfDocument(nil)
+        guard let layout = view.layoutManager else { return }
+        let fullRange = NSRange(location: 0, length: document.length)
+        var first: Int?
+        document.enumerateAttribute(.previewHighlight, in: fullRange) { value, range, _ in
+            guard value != nil else { return }
+            if first == nil { first = range.location }
+            layout.addTemporaryAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.35),
+                                         forCharacterRange: range)
+        }
+        guard let first else { return }
+        DispatchQueue.main.async { [weak view] in
+            guard let view, let container = view.textContainer else { return }
+            layout.ensureLayout(for: container)
+            let glyph = layout.glyphIndexForCharacter(at: first)
+            let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            view.scroll(NSPoint(x: 0, y: line.minY))
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak layout] in
+            layout?.removeTemporaryAttribute(.backgroundColor, forCharacterRange: fullRange)
+        }
     }
 }
 
@@ -517,11 +573,11 @@ private enum FrontmatterParser {
 }
 
 private enum NoteFile {
-    static func load(path: String) throws -> (body: String, metadata: [MetadataField]) {
+    static func load(path: String) throws -> (body: String, metadata: [MetadataField], lineOffset: Int) {
         let source = try String(contentsOfFile: path, encoding: .utf8)
         let lines = source.components(separatedBy: "\n")
         guard lines.first?.trimmingCharacters(in: .whitespacesAndNewlines) == "---" else {
-            return (source, [])
+            return (source, [], 0)
         }
         guard let end = lines.dropFirst().firstIndex(where: {
             let line = $0.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -532,7 +588,7 @@ private enum NoteFile {
 
         let yaml = lines[1..<end].joined(separator: "\n")
         let body = lines.dropFirst(end + 1).joined(separator: "\n")
-        return (body, try FrontmatterParser.parse(yaml))
+        return (body, try FrontmatterParser.parse(yaml), end + 1)
     }
 }
 
@@ -564,7 +620,7 @@ private struct MarkdownPage: View {
             do {
                 let note = try NoteFile.load(path: url.path)
                 let pageTitle = title ?? note.metadata.first { $0.key == "title" }?.value
-                content = try MarkdownDocument.parse(note.body, baseURL: url.deletingLastPathComponent(), title: pageTitle)
+                content = try MarkdownDocument.parse(note.body, url: url, title: pageTitle, lineOffset: note.lineOffset)
                 onMetadata?(note.metadata)
                 errorMessage = nil
             } catch {
@@ -629,7 +685,7 @@ private struct QuickLookPage: NSViewRepresentable {
 private struct NoteDetail: View {
     let path: String
     let title: String
-    @State private var preview: URL?
+    @State private var preview: (url: URL, id: UUID)?
     @State private var metadata: [MetadataField] = []
     @State private var showsMetadata = false
 
@@ -641,8 +697,8 @@ private struct NoteDetail: View {
             }
             .frame(minWidth: 220)
             if let preview {
-                FilePreview(url: preview) { self.preview = nil }
-                    .id(preview)
+                FilePreview(url: preview.url) { self.preview = nil }
+                    .id(preview.id)
                     .frame(minWidth: 220)
             }
         }
@@ -650,7 +706,7 @@ private struct NoteDetail: View {
             guard url.isLocalFileLink else { return .systemAction }
             if url.relativeString.hasPrefix("#") { return .discarded }
             if url.hasDirectoryPath { return .systemAction }
-            preview = URL(fileURLWithPath: url.path)
+            preview = (url.isMarkdownFile ? url.absoluteURL : URL(fileURLWithPath: url.path), UUID())
             return .handled
         })
         .onChange(of: path) { preview = nil }
