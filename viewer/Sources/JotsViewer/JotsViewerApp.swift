@@ -112,6 +112,14 @@ private extension URL {
         isFileURL && ((host() ?? "").isEmpty || host() == "localhost")
     }
 
+    var localLinkError: String? {
+        guard isLocalFileLink, !relativeString.hasPrefix("#"),
+              !FileManager.default.isReadableFile(atPath: path) else { return nil }
+        return FileManager.default.fileExists(atPath: path)
+            ? String(localized: "Cannot open file", bundle: .viewer)
+            : String(localized: "File not found", bundle: .viewer)
+    }
+
     var isMarkdownFile: Bool {
         ["md", "markdown", "mdown"].contains(pathExtension.lowercased())
     }
@@ -258,7 +266,8 @@ private enum MarkdownDocument {
         for run in text.runs {
             var values = attributes
             var runFont = font
-            if let link = run.link {
+            let linkError = run.link?.localLinkError
+            if let link = run.link, linkError == nil {
                 values[.link] = link
                 if previousLink != link, let indicator = link.linkIndicator {
                     values[.font] = NSFont.preferredFont(forTextStyle: .body)
@@ -282,8 +291,20 @@ private enum MarkdownDocument {
                     values[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
                 }
             }
+            if linkError != nil {
+                values[.foregroundColor] = NSColor.systemRed
+                values[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                values[.toolTip] = run.link?.path
+            }
             values[.font] = runFont
             paragraph.append(NSAttributedString(string: String(text[run.range].characters), attributes: values))
+            let end = run.range.upperBound
+            if let linkError, end == text.endIndex || text.runs[end].link != run.link {
+                var message = attributes
+                message[.foregroundColor] = NSColor.secondaryLabelColor
+                message[.font] = NSFont.preferredFont(forTextStyle: .callout)
+                paragraph.append(NSAttributedString(string: " (\(linkError))", attributes: message))
+            }
         }
     }
 
@@ -529,9 +550,9 @@ private struct FilePreview: View {
             }
             .padding(12)
             Divider()
-            if !FileManager.default.isReadableFile(atPath: url.path) {
+            if let error = url.localLinkError {
                 ContentUnavailableView(
-                    String(localized: "Cannot open file", bundle: .viewer),
+                    error,
                     systemImage: "doc.badge.ellipsis",
                     description: Text(url.path)
                 )

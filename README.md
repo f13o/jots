@@ -160,7 +160,9 @@ Filter** to return to projects and **Reload** to pick up changes to the index.
 
 Link icons show where a click will open the destination. **◫** opens Markdown
 beside the current note, **▤** previews other local files with macOS Quick Look,
-and **↗** opens web links in your default browser.
+and **↗** opens web links in your default browser. When a local file is missing
+or unreadable, the viewer crosses out the link, shows the reason beside it, and
+disables the link.
 
 Local file links in either Markdown pane replace the preview. Drag the divider
 to resize the panes or use **Close Preview** to return to the main note.
