@@ -266,15 +266,6 @@ private enum MarkdownDocument {
         for run in text.runs {
             var values = attributes
             var runFont = font
-            let linkError = run.link?.localLinkError
-            if let link = run.link, linkError == nil {
-                values[.link] = link
-                if previousLink != link, let indicator = link.linkIndicator {
-                    values[.font] = NSFont.preferredFont(forTextStyle: .body)
-                    paragraph.append(NSAttributedString(string: "\(indicator)\u{00A0}", attributes: values))
-                }
-            }
-            previousLink = run.link
             if let intent = run.inlinePresentationIntent {
                 if intent.contains(.code) {
                     runFont = .monospacedSystemFont(ofSize: font.pointSize, weight: .regular)
@@ -291,20 +282,22 @@ private enum MarkdownDocument {
                     values[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
                 }
             }
-            if linkError != nil {
-                values[.foregroundColor] = NSColor.systemRed
-                values[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
-                values[.toolTip] = run.link?.path
+            if let link = run.link {
+                let disabled = link.localLinkError != nil
+                if disabled {
+                    values[.foregroundColor] = NSColor.secondaryLabelColor
+                    values[.toolTip] = link.path
+                } else {
+                    values[.link] = link
+                }
+                if previousLink != link, let indicator = disabled ? "⊘" : link.linkIndicator {
+                    values[.font] = NSFont.preferredFont(forTextStyle: .body)
+                    paragraph.append(NSAttributedString(string: "\(indicator)\u{00A0}", attributes: values))
+                }
             }
+            previousLink = run.link
             values[.font] = runFont
             paragraph.append(NSAttributedString(string: String(text[run.range].characters), attributes: values))
-            let end = run.range.upperBound
-            if let linkError, end == text.endIndex || text.runs[end].link != run.link {
-                var message = attributes
-                message[.foregroundColor] = NSColor.secondaryLabelColor
-                message[.font] = NSFont.preferredFont(forTextStyle: .callout)
-                paragraph.append(NSAttributedString(string: " (\(linkError))", attributes: message))
-            }
         }
     }
 
