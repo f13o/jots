@@ -11,6 +11,16 @@
         }
       }
     },
+    "Caution" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Precaución"
+          }
+        }
+      }
+    },
     "Clear Filter" : {
       "localizations" : {
         "es" : {
@@ -81,6 +91,16 @@
         }
       }
     },
+    "Important" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importante"
+          }
+        }
+      }
+    },
     "line %lld: duplicate key %@" : {
       "localizations" : {
         "es" : {
@@ -147,6 +167,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No hay notas indexadas"
+          }
+        }
+      }
+    },
+    "Note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nota"
           }
         }
       }
@@ -247,6 +277,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El frontmatter YAML no tiene cierre."
+          }
+        }
+      }
+    },
+    "Tip" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consejo"
+          }
+        }
+      }
+    },
+    "Warning" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Advertencia"
           }
         }
       }

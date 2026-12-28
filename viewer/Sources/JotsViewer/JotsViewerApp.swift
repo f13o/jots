@@ -156,6 +156,105 @@ private extension NSAttributedString.Key {
 
 @MainActor
 private enum MarkdownDocument {
+    @MainActor
+    private struct Alert {
+        let name: String
+        let symbol: String
+        let color: NSColor
+        let block: NSTextTableBlock
+        let title: AttributedSubstring
+        let line: Int
+        let body: AttributedSubstring
+
+        init?(_ text: AttributedSubstring, source: String) {
+            guard let first = text.runs.first, first.inlinePresentationIntent == nil, first.link == nil,
+                  let position = first.markdownSourcePosition, let range = Range(position, in: source),
+                  source[range].hasPrefix("[!"),
+                  let match = String(text[first.range].characters).prefixMatch(of: /\[!([A-Za-z]+)\](?:[ \t]+|$)/)
+            else { return nil }
+
+            let light, dark, darkBorder: Int
+            switch match.1.uppercased() {
+            case "NOTE":
+                name = String(localized: "Note", bundle: .viewer)
+                symbol = "info.circle"
+                (light, dark, darkBorder) = (0x0969da, 0x4493f8, 0x1f6feb)
+            case "TIP":
+                name = String(localized: "Tip", bundle: .viewer)
+                symbol = "lightbulb"
+                (light, dark, darkBorder) = (0x1a7f37, 0x3fb950, 0x238636)
+            case "IMPORTANT":
+                name = String(localized: "Important", bundle: .viewer)
+                symbol = "exclamationmark.bubble"
+                (light, dark, darkBorder) = (0x8250df, 0xab7df8, 0x8957e5)
+            case "WARNING":
+                name = String(localized: "Warning", bundle: .viewer)
+                symbol = "exclamationmark.triangle"
+                (light, dark, darkBorder) = (0x9a6700, 0xd29922, 0x9e6a03)
+            case "CAUTION":
+                name = String(localized: "Caution", bundle: .viewer)
+                symbol = "exclamationmark.octagon"
+                (light, dark, darkBorder) = (0xd1242f, 0xf85149, 0xda3633)
+            default: return nil
+            }
+            color = Self.color(light: light, dark: dark)
+            block = standaloneBlock()
+            block.table.collapsesBorders = false
+            block.setBorderColor(Self.color(light: light, dark: darkBorder))
+            block.setWidth(3, type: .absolute, for: .border, edge: .minX)
+            block.setWidth(7, type: .absolute, for: .padding)
+            block.setWidth(16, type: .absolute, for: .padding, edge: .minX)
+
+            line = position.startLine
+            let lineBreak = text.runs.first { run in
+                guard let intent = run.inlinePresentationIntent else { return false }
+                return intent.contains(.softBreak) || intent.contains(.lineBreak)
+            }
+            let start = text.characters.dropFirst(match.0.count).startIndex
+            title = text[start..<(lineBreak?.range.lowerBound ?? text.endIndex)]
+            body = text[(lineBreak?.range.upperBound ?? text.endIndex)...]
+        }
+
+        func appendHeading(to paragraph: NSMutableAttributedString, font: NSFont, source: String,
+                           lines: [ClosedRange<Int>]) {
+            let style = NSMutableParagraphStyle()
+            style.textBlocks = [block]
+            style.tabStops = [NSTextTab(textAlignment: .left, location: 24)]
+            style.minimumLineHeight = 20
+            style.paragraphSpacing = 14
+            let heading = NSFont.systemFont(ofSize: font.pointSize, weight: .semibold)
+            var values: [NSAttributedString.Key: Any] = [
+                .font: heading, .foregroundColor: color, .paragraphStyle: style
+            ]
+            let config = NSImage.SymbolConfiguration(pointSize: font.pointSize + 1, weight: .regular)
+                .applying(.init(paletteColors: [color]))
+            if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)?.withSymbolConfiguration(config) {
+                let icon = NSTextAttachment()
+                icon.image = image
+                icon.bounds = NSRect(origin: NSPoint(x: 0, y: heading.descender), size: image.size)
+                values[.attachment] = icon
+                paragraph.append(NSAttributedString(string: "\u{FFFC}", attributes: values))
+                values[.attachment] = nil
+                paragraph.append(NSAttributedString(string: "\t", attributes: values))
+            }
+            if title.characters.isEmpty {
+                if lines.contains(where: { $0.contains(line) }) { values[.previewHighlight] = true }
+                paragraph.append(NSAttributedString(string: name, attributes: values))
+            } else {
+                appendInline(title, to: paragraph, font: heading, attributes: values, source: source, lines: lines)
+            }
+            paragraph.append(NSAttributedString(string: "\n", attributes: values))
+        }
+
+        private static func color(light: Int, dark: Int) -> NSColor {
+            NSColor(name: nil) { appearance in
+                let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+                return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
+                               blue: CGFloat(rgb & 255) / 255, alpha: 1)
+            }
+        }
+    }
+
     private static let inlineCodeColor = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(calibratedRed: 0.91, green: 0.72, blue: 0.72, alpha: 1)
@@ -167,7 +266,9 @@ private enum MarkdownDocument {
 
     static func parse(_ source: String, url: URL, title: String?, lineOffset: Int) throws -> NSAttributedString {
         let lines = url.previewLines(after: lineOffset)
-        let options = AttributedString.MarkdownParsingOptions(appliesSourcePositionAttributes: !lines.isEmpty)
+        let options = AttributedString.MarkdownParsingOptions(
+            appliesSourcePositionAttributes: !lines.isEmpty || source.contains("[!")
+        )
         let baseURL = URL(fileURLWithPath: url.path).deletingLastPathComponent()
         let parsed = try AttributedString(markdown: source, options: options, baseURL: baseURL)
         let document = NSMutableAttributedString()
@@ -182,9 +283,20 @@ private enum MarkdownDocument {
         var previousItem: Int?
         var tableID: Int?
         var table = makeTable(columns: 1)
-        var followsTextBlock = false
+        var previousBlock: NSTextBlock?
+        var previousQuote: Int?
+        var alertBlock: NSTextTableBlock?
         for (intent, range) in parsed.runs[\.presentationIntent] {
             guard let components = intent?.components, let leaf = components.first else { continue }
+            let quote = components.last { $0.kind == .blockQuote }
+            var alert: Alert?
+            if quote?.identity != previousQuote {
+                if quote != nil, components.count == 2, leaf.kind == .paragraph {
+                    alert = Alert(parsed[range], source: source)
+                }
+                alertBlock = alert?.block
+                previousQuote = quote?.identity
+            }
             let style = NSMutableParagraphStyle()
             var font = NSFont.preferredFont(forTextStyle: .body)
             var marker = ""
@@ -237,7 +349,7 @@ private enum MarkdownDocument {
                         marker = lists.first?.kind == .orderedList ? "\t\(ordinal).\t" : "\t•\t"
                     }
                 }
-                if components.contains(where: { $0.kind == .blockQuote }) {
+                if quote != nil, alertBlock == nil {
                     let quote = standaloneBlock()
                     quote.setWidth(3, type: .absolute, for: .border, edge: .minX)
                     quote.setBorderColor(.secondaryLabelColor)
@@ -245,21 +357,27 @@ private enum MarkdownDocument {
                     style.textBlocks = [quote]
                 }
             }
+            if let alertBlock {
+                style.textBlocks.insert(alertBlock, at: 0)
+                style.minimumLineHeight = 20
+            }
             previousItem = item?.identity
             if style.textBlocks.isEmpty {
                 style.paragraphSpacing = 14
-                if followsTextBlock { style.paragraphSpacingBefore = 14 }
-            } else if followsTextBlock, let block = style.textBlocks.first as? NSTextTableBlock,
-                      block.startingRow == 0 {
+                if previousBlock != nil { style.paragraphSpacingBefore = 14 }
+            } else if let previousBlock, let block = style.textBlocks.first as? NSTextTableBlock,
+                      block !== previousBlock, block.startingRow == 0 {
                 block.setWidth(14, type: .absolute, for: .margin, edge: .minY)
             }
-            followsTextBlock = !style.textBlocks.isEmpty
+            previousBlock = style.textBlocks.first
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style
             ]
             let paragraph = NSMutableAttributedString(string: marker, attributes: attributes)
+            alert?.appendHeading(to: paragraph, font: font, source: source, lines: lines)
             if leaf.kind != .thematicBreak {
-                appendInline(parsed[range], to: paragraph, font: font, attributes: attributes, source: source, lines: lines)
+                appendInline(alert?.body ?? parsed[range], to: paragraph, font: font, attributes: attributes,
+                             source: source, lines: lines)
             }
             if !paragraph.string.hasSuffix("\n") {
                 paragraph.append(NSAttributedString(string: "\n", attributes: attributes))

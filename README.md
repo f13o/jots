@@ -160,6 +160,11 @@ Filter** to return to projects and **Reload** to pick up changes to the index.
 Right-click a note in the sidebar and choose **Copy File Path** to copy its
 absolute path.
 
+The viewer renders GitHub alerts in notes and Markdown previews. Start a quote
+with `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, or `> [!CAUTION]`.
+Put the body on the next quoted line. Text after the marker on the same line
+replaces the default heading.
+
 Link icons show where a click will open the destination. **◫** opens Markdown
 beside the current note, **▤** previews other local files with macOS Quick Look,
 and **↗** opens web links in your default browser. A gray **⊘** marks a disabled
