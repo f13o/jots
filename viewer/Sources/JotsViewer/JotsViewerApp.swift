@@ -413,6 +413,10 @@ private struct NoteDetail: View {
             .padding(32)
         }
         .toolbar {
+            Button("Mostrar en Finder", systemImage: "folder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            }
+            .help("Mostrar en Finder")
             Button("Metadatos", systemImage: "sidebar.right") { showsMetadata.toggle() }
                 .disabled(metadata.isEmpty)
         }
