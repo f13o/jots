@@ -51,6 +51,16 @@
         }
       }
     },
+    "File not found" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivo no encontrado"
+          }
+        }
+      }
+    },
     "line %lld: duplicate key %@" : {
       "localizations" : {
         "es" : {

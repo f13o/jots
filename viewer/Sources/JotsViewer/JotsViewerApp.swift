@@ -112,6 +112,14 @@ private extension URL {
         isFileURL && ((host() ?? "").isEmpty || host() == "localhost")
     }
 
+    var localLinkError: String? {
+        guard isLocalFileLink, !relativeString.hasPrefix("#"),
+              !FileManager.default.isReadableFile(atPath: path) else { return nil }
+        return FileManager.default.fileExists(atPath: path)
+            ? String(localized: "Cannot open file", bundle: .viewer)
+            : String(localized: "File not found", bundle: .viewer)
+    }
+
     var isMarkdownFile: Bool {
         ["md", "markdown", "mdown"].contains(pathExtension.lowercased())
     }
@@ -166,8 +174,20 @@ private enum MarkdownDocument {
                 text.backgroundColor = inlineCodeBackground
             }
             let continuesBlock = blocks.last?.id == leaf.identity
-            if let url = run.link, !continuesBlock || blocks.last?.text.runs.last?.link != url,
-               let indicator = url.linkIndicator {
+            if let url = run.link, let error = url.localLinkError {
+                text.link = nil
+                text.foregroundColor = .red
+                text.strikethroughStyle = .single
+                let end = run.range.upperBound
+                let next = end == parsed.endIndex ? nil : parsed.runs[end]
+                if next?.link != url || next?.presentationIntent != run.presentationIntent {
+                    var message = AttributedString(" (\(error))")
+                    message.foregroundColor = .secondary
+                    message.font = .callout
+                    text.append(message)
+                }
+            } else if let url = run.link, !continuesBlock || blocks.last?.text.runs.last?.link != url,
+                      let indicator = url.linkIndicator {
                 var prefix = AttributedString("\(indicator)\u{00A0}")
                 prefix.font = .body
                 prefix.link = url
@@ -493,9 +513,9 @@ private struct FilePreview: View {
             }
             .padding(12)
             Divider()
-            if !FileManager.default.isReadableFile(atPath: url.path) {
+            if let error = url.localLinkError {
                 ContentUnavailableView(
-                    String(localized: "Cannot open file", bundle: .viewer),
+                    error,
                     systemImage: "doc.badge.ellipsis",
                     description: Text(url.path)
                 )
