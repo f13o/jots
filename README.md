@@ -158,7 +158,9 @@ the selected Markdown note. Select one or more **Tags** in the sidebar to show a
 group for each selected tag. Notes appear in every matching group. Use **Clear
 Filter** to return to projects and **Reload** to pick up changes to the index.
 
-Click a local file link to read it beside the current note. Markdown links in
-either pane can replace the preview. Drag the divider to resize the panes or
-use **Close Preview** to return to the main note. Other file types use macOS
-Quick Look. HTTP and HTTPS links open in your default browser.
+Link icons show where a click will open the destination. **◫** opens Markdown
+beside the current note, **▤** previews other local files with macOS Quick Look,
+and **↗** opens web links in your default browser.
+
+Local file links in either Markdown pane replace the preview. Drag the divider
+to resize the panes or use **Close Preview** to return to the main note.

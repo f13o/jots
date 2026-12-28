@@ -107,6 +107,26 @@ private struct NoteIndex {
     }
 }
 
+private extension URL {
+    var isLocalFileLink: Bool {
+        isFileURL && ((host() ?? "").isEmpty || host() == "localhost")
+    }
+
+    var isMarkdownFile: Bool {
+        ["md", "markdown", "mdown"].contains(pathExtension.lowercased())
+    }
+
+    var linkIndicator: String? {
+        if isLocalFileLink, !hasDirectoryPath, !relativeString.hasPrefix("#") {
+            return isMarkdownFile ? "◫" : "▤"
+        }
+        switch scheme?.lowercased() {
+        case "http", "https": return "↗"
+        default: return nil
+        }
+    }
+}
+
 private struct MarkdownBlock {
     let id: Int
     let kind: PresentationIntent.Kind
@@ -145,7 +165,15 @@ private enum MarkdownDocument {
                 text.foregroundColor = inlineCodeColor
                 text.backgroundColor = inlineCodeBackground
             }
-            if blocks.last?.id == leaf.identity {
+            let continuesBlock = blocks.last?.id == leaf.identity
+            if let url = run.link, !continuesBlock || blocks.last?.text.runs.last?.link != url,
+               let indicator = url.linkIndicator {
+                var prefix = AttributedString("\(indicator)\u{00A0}")
+                prefix.font = .body
+                prefix.link = url
+                text.insert(prefix, at: text.startIndex)
+            }
+            if continuesBlock {
                 blocks[blocks.count - 1].text.append(text)
                 continue
             }
@@ -471,7 +499,7 @@ private struct FilePreview: View {
                     systemImage: "doc.badge.ellipsis",
                     description: Text(url.path)
                 )
-            } else if ["md", "markdown", "mdown"].contains(url.pathExtension.lowercased()) {
+            } else if url.isMarkdownFile {
                 MarkdownPage(url: url)
             } else {
                 QuickLookPage(url: url)
@@ -515,9 +543,7 @@ private struct NoteDetail: View {
             }
         }
         .environment(\.openURL, OpenURLAction { url in
-            guard url.isFileURL, (url.host() ?? "").isEmpty || url.host() == "localhost" else {
-                return .systemAction
-            }
+            guard url.isLocalFileLink else { return .systemAction }
             if url.relativeString.hasPrefix("#") { return .discarded }
             if url.hasDirectoryPath { return .systemAction }
             preview = URL(fileURLWithPath: url.path)
