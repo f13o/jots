@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import QuickLookUI
 import SwiftUI
 
 private extension Bundle {
@@ -401,19 +402,21 @@ private enum NoteFile {
     }
 }
 
-private struct NoteDetail: View {
-    let path: String
-    let title: String
+private struct MarkdownPage: View {
+    let url: URL
+    var title: String?
+    var onMetadata: (([MetadataField]) -> Void)?
+    @State private var frontmatterTitle: String?
     @State private var content: [MarkdownElement]?
-    @State private var metadata: [MetadataField] = []
     @State private var errorMessage: String?
-    @State private var showsMetadata = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text(title)
-                    .font(.title2.bold())
+                if let title = title ?? frontmatterTitle {
+                    Text(title)
+                        .font(.title2.bold())
+                }
                 if let content {
                     MarkdownContent(elements: content)
                 } else if let errorMessage {
@@ -424,6 +427,103 @@ private struct NoteDetail: View {
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(32)
         }
+        .task(id: url) {
+            do {
+                let note = try NoteFile.load(path: url.path)
+                content = try MarkdownDocument.parse(note.body, baseURL: url.deletingLastPathComponent())
+                frontmatterTitle = note.metadata.first { $0.key == "title" }?.value
+                onMetadata?(note.metadata)
+                errorMessage = nil
+            } catch {
+                content = nil
+                frontmatterTitle = nil
+                onMetadata?([])
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct FilePreview: View {
+    let url: URL
+    let close: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(url.lastPathComponent)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(url.path)
+                Spacer()
+                let closeTitle = String(localized: "Close Preview", bundle: .viewer)
+                Button(closeTitle, systemImage: "xmark", action: close)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help(closeTitle)
+            }
+            .padding(12)
+            Divider()
+            if !FileManager.default.isReadableFile(atPath: url.path) {
+                ContentUnavailableView(
+                    String(localized: "Cannot open file", bundle: .viewer),
+                    systemImage: "doc.badge.ellipsis",
+                    description: Text(url.path)
+                )
+            } else if ["md", "markdown", "mdown"].contains(url.pathExtension.lowercased()) {
+                MarkdownPage(url: url)
+            } else {
+                QuickLookPage(url: url)
+            }
+        }
+    }
+}
+
+private struct QuickLookPage: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> QLPreviewView {
+        QLPreviewView(frame: .zero, style: .normal)
+    }
+
+    func updateNSView(_ view: QLPreviewView, context: Context) {
+        if view.previewItem?.previewItemURL != url {
+            view.previewItem = url as NSURL
+        }
+    }
+}
+
+private struct NoteDetail: View {
+    let path: String
+    let title: String
+    @State private var preview: URL?
+    @State private var metadata: [MetadataField] = []
+    @State private var showsMetadata = false
+
+    var body: some View {
+        HSplitView {
+            MarkdownPage(url: URL(fileURLWithPath: path), title: title) { fields in
+                metadata = fields
+                if fields.isEmpty { showsMetadata = false }
+            }
+            .frame(minWidth: 220)
+            if let preview {
+                FilePreview(url: preview) { self.preview = nil }
+                    .id(preview)
+                    .frame(minWidth: 220)
+            }
+        }
+        .environment(\.openURL, OpenURLAction { url in
+            guard url.isFileURL, (url.host() ?? "").isEmpty || url.host() == "localhost" else {
+                return .systemAction
+            }
+            if url.relativeString.hasPrefix("#") { return .discarded }
+            if url.hasDirectoryPath { return .systemAction }
+            preview = URL(fileURLWithPath: url.path)
+            return .handled
+        })
+        .onChange(of: path) { preview = nil }
         .toolbar {
             let revealTitle = String(localized: "Reveal in Finder", bundle: .viewer)
             Button(revealTitle, systemImage: "folder") {
@@ -450,20 +550,6 @@ private struct NoteDetail: View {
                 .padding()
             }
             .inspectorColumnWidth(min: 220, ideal: 300)
-        }
-        .task(id: path) {
-            do {
-                let note = try NoteFile.load(path: path)
-                content = try MarkdownDocument.parse(note.body, baseURL: URL(fileURLWithPath: path).deletingLastPathComponent())
-                metadata = note.metadata
-                if metadata.isEmpty { showsMetadata = false }
-                errorMessage = nil
-            } catch {
-                content = nil
-                metadata = []
-                showsMetadata = false
-                errorMessage = error.localizedDescription
-            }
         }
     }
 }
