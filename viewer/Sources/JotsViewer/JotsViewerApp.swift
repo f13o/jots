@@ -124,15 +124,21 @@ private extension URL {
         ["md", "markdown", "mdown"].contains(pathExtension.lowercased())
     }
 
+    var isWebLink: Bool {
+        guard let scheme = scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
+    }
+
     var linkIndicator: String? {
         if isLocalFileLink, !hasDirectoryPath, !relativeString.hasPrefix("#") {
             return isMarkdownFile ? "◫" : "▤"
         }
-        switch scheme?.lowercased() {
-        case "http", "https": return "↗"
-        default: return nil
-        }
+        return isWebLink ? "↗" : nil
     }
+}
+
+private extension NSAttributedString.Key {
+    static let disabledLink = NSAttributedString.Key("JotsDisabledLink")
 }
 
 @MainActor
@@ -285,6 +291,7 @@ private enum MarkdownDocument {
             if let link = run.link {
                 let disabled = link.localLinkError != nil
                 if disabled {
+                    values[.disabledLink] = link
                     values[.foregroundColor] = NSColor.secondaryLabelColor
                     values[.toolTip] = link.path
                 } else {
@@ -317,6 +324,7 @@ private struct MarkdownContent: NSViewRepresentable {
     let document: NSAttributedString
     @Environment(\.openURL) private var openURL
 
+    @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var document: NSAttributedString?
         var openURL: OpenURLAction?
@@ -325,6 +333,52 @@ private struct MarkdownContent: NSViewRepresentable {
             guard let url = link as? URL, let openURL else { return false }
             openURL(url)
             return true
+        }
+
+        func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
+            guard let storage = view.textStorage, charIndex < storage.length else { return menu }
+            let attributes = storage.attributes(at: charIndex, effectiveRange: nil)
+            guard let url = (attributes[.link] ?? attributes[.disabledLink]) as? URL else { return menu }
+
+            let linkMenu = NSMenu()
+            func add(_ title: String, action: Selector, value: Any) {
+                let item = linkMenu.addItem(withTitle: title, action: action, keyEquivalent: "")
+                item.target = self
+                item.representedObject = value
+            }
+            let enabled = attributes[.link] != nil
+            if enabled {
+                let title = url.isWebLink
+                    ? String(localized: "Open in Browser", bundle: .viewer)
+                    : String(localized: "Open", bundle: .viewer)
+                add(title, action: #selector(openLink), value: url)
+            }
+            if url.isLocalFileLink {
+                add(String(localized: "Copy File Path", bundle: .viewer), action: #selector(copyValue), value: url.path)
+                if enabled {
+                    add(String(localized: "Reveal in Finder", bundle: .viewer), action: #selector(revealInFinder), value: url)
+                }
+            } else {
+                add(String(localized: "Copy Link", bundle: .viewer), action: #selector(copyValue), value: url.absoluteString)
+            }
+            return linkMenu
+        }
+
+        @objc private func openLink(_ sender: NSMenuItem) {
+            guard let url = sender.representedObject as? URL else { return }
+            openURL?(url)
+        }
+
+        @objc private func revealInFinder(_ sender: NSMenuItem) {
+            guard let url = sender.representedObject as? URL else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: url.path)])
+        }
+
+        @objc private func copyValue(_ sender: NSMenuItem) {
+            guard let value = sender.representedObject as? String else { return }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(value, forType: .string)
         }
     }
 

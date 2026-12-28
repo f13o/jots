@@ -165,3 +165,7 @@ link to a missing or unreadable local file.
 
 Local file links in either Markdown pane replace the preview. Drag the divider
 to resize the panes or use **Close Preview** to return to the main note.
+
+Right-click a local link to open the file, copy its path, or reveal it in
+Finder. Disabled links still offer **Copy File Path**. Right-click a web
+link to open it in your browser or copy its URL.

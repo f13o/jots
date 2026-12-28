@@ -31,6 +31,26 @@
         }
       }
     },
+    "Copy File Path" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar ruta del archivo"
+          }
+        }
+      }
+    },
+    "Copy Link" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar enlace"
+          }
+        }
+      }
+    },
     "Could not read the index" : {
       "localizations" : {
         "es" : {
@@ -137,6 +157,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Las notas añadidas con jots aparecerán aquí."
+          }
+        }
+      }
+    },
+    "Open" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir"
+          }
+        }
+      }
+    },
+    "Open in Browser" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir en el navegador"
           }
         }
       }
