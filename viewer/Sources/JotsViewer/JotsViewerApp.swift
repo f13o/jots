@@ -127,184 +127,222 @@ private extension URL {
     }
 }
 
-private struct MarkdownBlock {
-    let id: Int
-    let kind: PresentationIntent.Kind
-    var text: AttributedString
-    let listItemID: Int?
-    let marker: String?
-    let indentation: Int
-    let quoted: Bool
-    let tableRowID: Int?
-    let tableHeader: Bool
-}
-
-private enum MarkdownElement {
-    case block(MarkdownBlock)
-    case table([[MarkdownBlock]])
-}
-
+@MainActor
 private enum MarkdownDocument {
-    private static let inlineCodeColor = Color(nsColor: NSColor(name: nil) { appearance in
+    private static let inlineCodeColor = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(calibratedRed: 0.91, green: 0.72, blue: 0.72, alpha: 1)
             : NSColor(calibratedRed: 0.48, green: 0.24, blue: 0.24, alpha: 1)
-    })
-    private static let inlineCodeBackground = Color(nsColor: NSColor(name: nil) { appearance in
+    }
+    private static let inlineCodeBackground = NSColor(name: nil) { appearance in
         NSColor(calibratedWhite: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 1 : 0, alpha: 0.05)
-    })
+    }
 
-    static func parse(_ source: String, baseURL: URL) throws -> [MarkdownElement] {
+    static func parse(_ source: String, baseURL: URL, title: String?) throws -> NSAttributedString {
         let parsed = try AttributedString(markdown: source, options: .init(interpretedSyntax: .full), baseURL: baseURL)
-        var blocks: [MarkdownBlock] = []
+        let document = NSMutableAttributedString()
+        if let title {
+            let style = NSMutableParagraphStyle()
+            style.paragraphSpacing = 20
+            document.append(NSAttributedString(string: title + "\n", attributes: [
+                .font: headingFont(3), .foregroundColor: NSColor.labelColor, .paragraphStyle: style
+            ]))
+        }
 
-        for run in parsed.runs {
-            guard let components = run.presentationIntent?.components, let leaf = components.first else { continue }
-            var text = AttributedString(parsed[run.range])
-            if run.inlinePresentationIntent?.contains(.code) == true {
-                text.foregroundColor = inlineCodeColor
-                text.backgroundColor = inlineCodeBackground
-            }
-            let continuesBlock = blocks.last?.id == leaf.identity
-            if let url = run.link, !continuesBlock || blocks.last?.text.runs.last?.link != url,
-               let indicator = url.linkIndicator {
-                var prefix = AttributedString("\(indicator)\u{00A0}")
-                prefix.font = .body
-                prefix.link = url
-                text.insert(prefix, at: text.startIndex)
-            }
-            if continuesBlock {
-                blocks[blocks.count - 1].text.append(text)
-                continue
-            }
-
-            let listItem = components.first { component in
+        var previousItem: Int?
+        var tableID: Int?
+        var table = makeTable(columns: 1)
+        var followsTextBlock = false
+        for (intent, range) in parsed.runs[\.presentationIntent] {
+            guard let components = intent?.components, let leaf = components.first else { continue }
+            let style = NSMutableParagraphStyle()
+            var font = NSFont.preferredFont(forTextStyle: .body)
+            var marker = ""
+            let item = components.first { component in
                 if case .listItem = component.kind { return true }
                 return false
             }
-            let ordered = components.contains { $0.kind == .orderedList }
-            let indentation = components.filter { $0.kind == .orderedList || $0.kind == .unorderedList }.count
-            var marker: String?
-            if let listItem, blocks.last?.listItemID != listItem.identity {
-                if case .listItem(let ordinal) = listItem.kind {
-                    marker = ordered ? "\(ordinal)." : "•"
+            switch leaf.kind {
+            case .header(let level):
+                font = headingFont(level)
+            case .tableCell(let column):
+                var row = 0
+                for component in components {
+                    if case .tableRow(let index) = component.kind { row = index }
+                    if case .table(let columns) = component.kind, tableID != component.identity {
+                        tableID = component.identity
+                        table = makeTable(columns: columns.count)
+                    }
+                }
+                if row == 0 { font = .systemFont(ofSize: font.pointSize, weight: .semibold) }
+                let cell = NSTextTableBlock(table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
+                cell.setContentWidth(100 / CGFloat(table.numberOfColumns), type: .percentage)
+                cell.setWidth(8, type: .absolute, for: .padding)
+                cell.setWidth(1, type: .absolute, for: .border)
+                cell.setBorderColor(.separatorColor)
+                style.textBlocks = [cell]
+            case .codeBlock:
+                font = .monospacedSystemFont(ofSize: font.pointSize, weight: .regular)
+                let block = standaloneBlock()
+                block.backgroundColor = .quaternaryLabelColor
+                block.setWidth(12, type: .absolute, for: .padding)
+                style.textBlocks = [block]
+            case .thematicBreak:
+                let rule = standaloneBlock()
+                rule.setWidth(1, type: .absolute, for: .border, edge: .minY)
+                rule.setBorderColor(.separatorColor)
+                style.textBlocks = [rule]
+                font = .systemFont(ofSize: 1)
+            default:
+                if let item, case .listItem(let ordinal) = item.kind {
+                    let lists = components.filter { $0.kind == .orderedList || $0.kind == .unorderedList }
+                    style.headIndent = CGFloat(lists.count - 1) * 20 + 32
+                    style.firstLineHeadIndent = style.headIndent
+                    if item.identity != previousItem {
+                        style.firstLineHeadIndent -= 32
+                        style.tabStops = [
+                            NSTextTab(textAlignment: .right, location: style.headIndent - 8),
+                            NSTextTab(textAlignment: .left, location: style.headIndent)
+                        ]
+                        marker = lists.first?.kind == .orderedList ? "\t\(ordinal).\t" : "\t•\t"
+                    }
+                }
+                if components.contains(where: { $0.kind == .blockQuote }) {
+                    let quote = standaloneBlock()
+                    quote.setWidth(3, type: .absolute, for: .border, edge: .minX)
+                    quote.setBorderColor(.secondaryLabelColor)
+                    quote.setWidth(9, type: .absolute, for: .padding, edge: .minX)
+                    style.textBlocks = [quote]
                 }
             }
-            let row = components.first { component in
-                if case .tableRow = component.kind { return true }
-                return component.kind == .tableHeaderRow
+            previousItem = item?.identity
+            if style.textBlocks.isEmpty {
+                style.paragraphSpacing = 14
+                if followsTextBlock { style.paragraphSpacingBefore = 14 }
+            } else if followsTextBlock, let block = style.textBlocks.first as? NSTextTableBlock,
+                      block.startingRow == 0 {
+                block.setWidth(14, type: .absolute, for: .margin, edge: .minY)
             }
-            blocks.append(MarkdownBlock(
-                id: leaf.identity,
-                kind: leaf.kind,
-                text: text,
-                listItemID: listItem?.identity,
-                marker: marker,
-                indentation: indentation,
-                quoted: components.contains { $0.kind == .blockQuote },
-                tableRowID: row?.identity,
-                tableHeader: components.contains { $0.kind == .tableHeaderRow }
-            ))
+            followsTextBlock = !style.textBlocks.isEmpty
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style
+            ]
+            let paragraph = NSMutableAttributedString(string: marker, attributes: attributes)
+            if leaf.kind != .thematicBreak {
+                appendInline(parsed[range], to: paragraph, font: font, attributes: attributes)
+            }
+            if !paragraph.string.hasSuffix("\n") {
+                paragraph.append(NSAttributedString(string: "\n", attributes: attributes))
+            }
+            document.append(paragraph)
         }
+        return document
+    }
 
-        var elements: [MarkdownElement] = []
-        var rows: [[MarkdownBlock]] = []
-        var rowID: Int?
-        for block in blocks {
-            if let tableRowID = block.tableRowID {
-                if rowID != tableRowID {
-                    rows.append([])
-                    rowID = tableRowID
+    private static func makeTable(columns: Int) -> NSTextTable {
+        let table = NSTextTable()
+        table.numberOfColumns = columns
+        table.layoutAlgorithm = .fixed
+        table.collapsesBorders = true
+        table.setContentWidth(100, type: .percentage)
+        return table
+    }
+
+    private static func standaloneBlock() -> NSTextTableBlock {
+        NSTextTableBlock(table: makeTable(columns: 1), startingRow: 0, rowSpan: 1, startingColumn: 0, columnSpan: 1)
+    }
+
+    private static func appendInline(_ text: AttributedSubstring, to paragraph: NSMutableAttributedString,
+                                     font: NSFont, attributes: [NSAttributedString.Key: Any]) {
+        var previousLink: URL?
+        for run in text.runs {
+            var values = attributes
+            var runFont = font
+            if let link = run.link {
+                values[.link] = link
+                if previousLink != link, let indicator = link.linkIndicator {
+                    values[.font] = NSFont.preferredFont(forTextStyle: .body)
+                    paragraph.append(NSAttributedString(string: "\(indicator)\u{00A0}", attributes: values))
                 }
-                rows[rows.count - 1].append(block)
-            } else {
-                if !rows.isEmpty {
-                    elements.append(.table(rows))
-                    rows = []
-                    rowID = nil
-                }
-                elements.append(.block(block))
             }
+            previousLink = run.link
+            if let intent = run.inlinePresentationIntent {
+                if intent.contains(.code) {
+                    runFont = .monospacedSystemFont(ofSize: font.pointSize, weight: .regular)
+                    values[.foregroundColor] = inlineCodeColor
+                    values[.backgroundColor] = inlineCodeBackground
+                }
+                if intent.contains(.stronglyEmphasized) {
+                    runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .boldFontMask)
+                }
+                if intent.contains(.emphasized) {
+                    runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .italicFontMask)
+                }
+                if intent.contains(.strikethrough) {
+                    values[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                }
+            }
+            values[.font] = runFont
+            paragraph.append(NSAttributedString(string: String(text[run.range].characters), attributes: values))
         }
-        if !rows.isEmpty { elements.append(.table(rows)) }
-        return elements
+    }
+
+    private static func headingFont(_ level: Int) -> NSFont {
+        let style: NSFont.TextStyle = switch level {
+        case 1: .largeTitle
+        case 2: .title1
+        case 3: .title2
+        case 4: .title3
+        default: .headline
+        }
+        return .boldSystemFont(ofSize: NSFont.preferredFont(forTextStyle: style).pointSize)
     }
 }
 
-private struct MarkdownContent: View {
-    let elements: [MarkdownElement]
+private struct MarkdownContent: NSViewRepresentable {
+    let document: NSAttributedString
+    @Environment(\.openURL) private var openURL
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ForEach(elements.indices, id: \.self) { index in
-                switch elements[index] {
-                case .block(let block):
-                    blockView(block)
-                case .table(let rows):
-                    VStack(spacing: 0) {
-                        ForEach(rows.indices, id: \.self) { row in
-                            HStack(alignment: .top, spacing: 0) {
-                                ForEach(rows[row].indices, id: \.self) { column in
-                                    Text(rows[row][column].text)
-                                        .fontWeight(rows[row][column].tableHeader ? .semibold : .regular)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                                        .padding(8)
-                                    if column < rows[row].count - 1 {
-                                        Divider()
-                                    }
-                                }
-                            }
-                            .border(.separator)
-                        }
-                    }
-                }
-            }
-        }
-        .textSelection(.enabled)
-    }
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var document: NSAttributedString?
+        var openURL: OpenURLAction?
 
-    @ViewBuilder
-    private func blockView(_ block: MarkdownBlock) -> some View {
-        switch block.kind {
-        case .header(let level):
-            Text(block.text)
-                .font(headingFont(level))
-                .frame(maxWidth: .infinity, alignment: .leading)
-        case .codeBlock:
-            Text(block.text)
-                .font(.system(.body, design: .monospaced))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-        case .thematicBreak:
-            Divider()
-        default:
-            HStack(alignment: .top, spacing: 8) {
-                if block.listItemID != nil {
-                    Text(block.marker ?? "")
-                        .frame(width: 24, alignment: .trailing)
-                }
-                Text(block.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.leading, CGFloat(max(0, block.indentation - 1) * 20 + (block.quoted ? 12 : 0)))
-            .overlay(alignment: .leading) {
-                if block.quoted {
-                    Rectangle().fill(.secondary).frame(width: 3)
-                }
-            }
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            guard let url = link as? URL, let openURL else { return false }
+            openURL(url)
+            return true
         }
     }
 
-    private func headingFont(_ level: Int) -> Font {
-        switch level {
-        case 1: .largeTitle.bold()
-        case 2: .title.bold()
-        case 3: .title2.bold()
-        case 4: .title3.bold()
-        default: .headline
-        }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        let view = NSTextView(usingTextLayoutManager: false)
+        view.isVerticallyResizable = true
+        view.autoresizingMask = [.width]
+        view.textContainer?.widthTracksTextView = true
+        view.drawsBackground = false
+        view.isRichText = true
+        view.isEditable = false
+        view.isSelectable = true
+        view.textContainerInset = NSSize(width: 32, height: 32)
+        view.textContainer?.lineFragmentPadding = 0
+        view.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
+        view.delegate = context.coordinator
+        scroll.documentView = view
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.openURL = openURL
+        guard context.coordinator.document !== document, let view = scroll.documentView as? NSTextView else { return }
+        context.coordinator.document = document
+        view.textStorage?.setAttributedString(document)
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        view.scrollToBeginningOfDocument(nil)
     }
 }
 
@@ -434,37 +472,35 @@ private struct MarkdownPage: View {
     let url: URL
     var title: String?
     var onMetadata: (([MetadataField]) -> Void)?
-    @State private var frontmatterTitle: String?
-    @State private var content: [MarkdownElement]?
+    @State private var content: NSAttributedString?
     @State private var errorMessage: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if let title = title ?? frontmatterTitle {
-                    Text(title)
-                        .font(.title2.bold())
-                }
-                if let content {
-                    MarkdownContent(elements: content)
-                } else if let errorMessage {
+        Group {
+            if let content {
+                MarkdownContent(document: content)
+                    .frame(maxWidth: 864)
+                    .frame(maxWidth: .infinity)
+            } else if let errorMessage {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let title { Text(title).font(.title2.bold()) }
                     Text(errorMessage).foregroundStyle(.secondary)
                 }
+                .padding(32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                Color.clear
             }
-            .frame(maxWidth: 800, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(32)
         }
         .task(id: url) {
             do {
                 let note = try NoteFile.load(path: url.path)
-                content = try MarkdownDocument.parse(note.body, baseURL: url.deletingLastPathComponent())
-                frontmatterTitle = note.metadata.first { $0.key == "title" }?.value
+                let pageTitle = title ?? note.metadata.first { $0.key == "title" }?.value
+                content = try MarkdownDocument.parse(note.body, baseURL: url.deletingLastPathComponent(), title: pageTitle)
                 onMetadata?(note.metadata)
                 errorMessage = nil
             } catch {
                 content = nil
-                frontmatterTitle = nil
                 onMetadata?([])
                 errorMessage = error.localizedDescription
             }
