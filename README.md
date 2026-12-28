@@ -151,4 +151,6 @@ by default; set `DEVELOPER_DIR` if Xcode is installed elsewhere.
 
 Run the read-only SwiftUI viewer with `cd viewer && swift run JotsViewer` (macOS 14 or
 newer). It shows existing files from `~/.jots/index.json` grouped by project and renders
-the selected Markdown note. Use **Recargar** to pick up changes to the index.
+the selected Markdown note. Select one or more **Tags** in the sidebar to show a
+group for each selected tag. Notes appear in every matching group. Use **Limpiar
+filtro** to return to projects and **Recargar** to pick up changes to the index.

@@ -5,29 +5,35 @@ import SwiftUI
 private struct IndexEntry: Decodable {
     let path: String
     let title: String?
+    let tags: [String]?
 }
 
-private struct NoteEntry: Identifiable {
+private struct NoteEntry: Identifiable, Hashable {
     let path: String
     let title: String
     let location: String
+    let tag: String?
 
-    var id: String { path }
+    var id: Self { self }
 }
 
-private struct NoteGroup: Identifiable {
+private struct NoteGroup: Identifiable, Equatable {
     let id: String
     let name: String
     let notes: [NoteEntry]
 }
 
-private enum NoteIndex {
-    static func load() throws -> [NoteGroup] {
+private struct NoteIndex {
+    var projects: [NoteGroup] = []
+    var tags: [NoteGroup] = []
+
+    static func load() throws -> NoteIndex {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let indexURL = URL(fileURLWithPath: home).appending(path: ".jots/index.json")
-        guard FileManager.default.fileExists(atPath: indexURL.path) else { return [] }
+        guard FileManager.default.fileExists(atPath: indexURL.path) else { return NoteIndex() }
         let entries = try JSONDecoder().decode([IndexEntry].self, from: Data(contentsOf: indexURL))
-        var groups: [String: [NoteEntry]] = [:]
+        var projects: [String: [NoteEntry]] = [:]
+        var tags: [String: [NoteEntry]] = [:]
         var seen: Set<String> = []
 
         for entry in entries {
@@ -50,18 +56,37 @@ private enum NoteIndex {
             } else {
                 projectPath = directory
             }
-            let frontmatterTitle = try? NoteFile.load(path: path).metadata.first(where: { $0.key == "title" })?.value
+            let metadata = try? NoteFile.load(path: path).metadata
+            let frontmatterTitle = metadata?.first(where: { $0.key == "title" })?.value
             let title = [frontmatterTitle, entry.title, URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .first(where: { !$0.isEmpty }) ?? path
             let location = directory == projectPath ? "Raíz del proyecto" : String(directory.dropFirst(projectPath.count + 1))
-            groups[projectPath, default: []].append(NoteEntry(path: path, title: title, location: location))
+            projects[projectPath, default: []].append(NoteEntry(path: path, title: title, location: location, tag: nil))
+
+            let project = URL(fileURLWithPath: projectPath).lastPathComponent
+            let tagLocation = directory == projectPath ? project : "\(project)/\(location)"
+            let noteTags = metadata.map { fields in
+                let value = fields.first(where: { $0.key == "tags" })?.value ?? ""
+                return value.split(whereSeparator: { $0 == "," || $0.isNewline })
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+            } ?? entry.tags ?? []
+            for tag in Set(noteTags) where !tag.isEmpty {
+                tags[tag, default: []].append(NoteEntry(path: path, title: title, location: tagLocation, tag: tag))
+            }
         }
 
-        return groups.map { path, notes in
+        return NoteIndex(
+            projects: sortedGroups(projects) { URL(fileURLWithPath: $0).lastPathComponent },
+            tags: sortedGroups(tags) { $0 }
+        )
+    }
+
+    private static func sortedGroups(_ groups: [String: [NoteEntry]], name: (String) -> String) -> [NoteGroup] {
+        groups.map { key, notes in
             NoteGroup(
-                id: path,
-                name: URL(fileURLWithPath: path).lastPathComponent,
+                id: key,
+                name: name(key),
                 notes: notes.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
             )
         }
@@ -427,22 +452,75 @@ private struct NoteDetail: View {
 }
 
 private struct ContentView: View {
-    @State private var groups: [NoteGroup] = []
-    @State private var collapsedProjects: Set<String> = []
-    @State private var selection: String?
+    @State private var index = NoteIndex()
+    @State private var selectedTags: Set<String> = []
+    @State private var showsTagFilter = false
+    @State private var collapsedGroups: Set<String> = []
+    @State private var selection: NoteEntry?
     @State private var errorMessage: String?
+
+    private var groups: [NoteGroup] {
+        selectedTags.isEmpty ? index.projects : index.tags.filter { selectedTags.contains($0.id) }
+    }
+
+    private var tagFilter: some View {
+        Button {
+            showsTagFilter.toggle()
+        } label: {
+            HStack {
+                Label(selectedTags.isEmpty ? "Tags" : "Tags (\(selectedTags.count))", systemImage: "tag")
+                Spacer()
+                Image(systemName: "chevron.down").font(.caption)
+            }
+        }
+        .disabled(index.tags.isEmpty)
+        .popover(isPresented: $showsTagFilter, arrowEdge: .bottom) {
+            VStack(alignment: .leading) {
+                ViewThatFits(in: .vertical) {
+                    tagChoices
+                    ScrollView { tagChoices }
+                }
+                .frame(maxHeight: 300)
+                Divider()
+                Button("Limpiar filtro") { selectedTags.removeAll() }
+                    .disabled(selectedTags.isEmpty)
+            }
+            .frame(width: 220)
+            .padding()
+        }
+        .padding(12)
+    }
+
+    private var tagChoices: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(index.tags) { tag in
+                Toggle(tag.name, isOn: Binding(
+                    get: { selectedTags.contains(tag.id) },
+                    set: { selected in
+                        if selected {
+                            selectedTags.insert(tag.id)
+                        } else {
+                            selectedTags.remove(tag.id)
+                        }
+                    }
+                ))
+            }
+        }
+        .toggleStyle(.checkbox)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 ForEach(groups) { group in
                     Section(isExpanded: Binding(
-                        get: { !collapsedProjects.contains(group.id) },
+                        get: { !collapsedGroups.contains(group.id) },
                         set: { expanded in
                             if expanded {
-                                collapsedProjects.remove(group.id)
+                                collapsedGroups.remove(group.id)
                             } else {
-                                collapsedProjects.insert(group.id)
+                                collapsedGroups.insert(group.id)
                             }
                         }
                     )) {
@@ -456,7 +534,7 @@ private struct ContentView: View {
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             }
-                            .tag(note.path)
+                            .tag(note)
                             .help(note.path)
                         }
                     } header: {
@@ -465,13 +543,14 @@ private struct ContentView: View {
                 }
             }
             .listStyle(.sidebar)
+            .safeAreaInset(edge: .top, spacing: 0) { tagFilter }
             .navigationTitle("Jots")
             .toolbar {
                 Button("Recargar", systemImage: "arrow.clockwise", action: reload)
             }
             .frame(minWidth: 280)
         } detail: {
-            if let selection, let note = groups.flatMap(\.notes).first(where: { $0.path == selection }) {
+            if let note = selection {
                 NoteDetail(path: note.path, title: note.title)
             } else if let errorMessage {
                 ContentUnavailableView("No se pudo leer el índice", systemImage: "exclamationmark.triangle", description: Text(errorMessage))
@@ -483,14 +562,21 @@ private struct ContentView: View {
         }
         .frame(minWidth: 760, minHeight: 500)
         .onAppear(perform: reload)
+        .onChange(of: groups) {
+            guard let selection else { return }
+            let matches = groups.flatMap(\.notes).filter { $0.path == selection.path }
+            self.selection = matches.first { $0.tag == selection.tag } ?? matches.first
+        }
     }
 
     private func reload() {
         do {
-            groups = try NoteIndex.load()
+            index = try NoteIndex.load()
+            selectedTags.formIntersection(index.tags.map(\.id))
             errorMessage = nil
         } catch {
-            groups = []
+            index = NoteIndex()
+            selectedTags.removeAll()
             errorMessage = error.localizedDescription
         }
     }
