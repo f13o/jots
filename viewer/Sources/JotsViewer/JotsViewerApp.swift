@@ -79,7 +79,7 @@ private struct NoteIndex {
             } else {
                 projectPath = directory
             }
-            let metadata = try? NoteFile.load(path: path).metadata
+            let metadata = try? NoteFile(path: path).metadata
             let frontmatterTitle = metadata?.first(where: { $0.key == "title" })?.value
             let title = [frontmatterTitle, entry.title, URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -164,6 +164,46 @@ private extension URL {
 private extension NSAttributedString.Key {
     static let disabledLink = NSAttributedString.Key("JotsDisabledLink")
     static let previewHighlight = NSAttributedString.Key("JotsPreviewHighlight")
+    static let taskCheckbox = NSAttributedString.Key("JotsTaskCheckbox")
+}
+
+private struct TaskCheckbox {
+    let note: NoteFile
+    let offset: Int
+
+    var checked: Bool { note.data[offset] != UInt8(ascii: " ") }
+
+    init?(_ text: inout AttributedSubstring, note: NoteFile) {
+        guard let first = text.runs.first, first.inlinePresentationIntent == nil, first.link == nil,
+              let position = first.markdownSourcePosition, let range = Range(position, in: note.body),
+              let match = note.body[range.lowerBound...].prefixMatch(of: /\[([ xX])\](?=\s|$)/),
+              text.characters.starts(with: match.0) else { return nil }
+        self.note = note
+        offset = note.data.count - note.body[match.1.startIndex...].utf8.count
+        let label = text.characters.dropFirst(match.0.count).drop(while: \.isWhitespace)
+        text = text[label.startIndex...]
+    }
+
+    @MainActor
+    func updateColor(in layout: NSLayoutManager, range: NSRange) {
+        if checked {
+            layout.addTemporaryAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, forCharacterRange: range)
+        } else {
+            layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
+        }
+    }
+
+    @MainActor
+    var image: NSImage? {
+        let symbol = checked ? "checkmark.square.fill" : "square"
+        let label = checked
+            ? String(localized: "Mark incomplete", bundle: .viewer)
+            : String(localized: "Mark complete", bundle: .viewer)
+        let size = NSFont.preferredFont(forTextStyle: .body).pointSize + 1
+        let config = NSImage.SymbolConfiguration(pointSize: size, weight: .regular)
+            .applying(.init(paletteColors: checked ? [.white, .controlAccentColor] : [.labelColor]))
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: label)?.withSymbolConfiguration(config)
+    }
 }
 
 @MainActor
@@ -276,10 +316,11 @@ private enum MarkdownDocument {
         NSColor(calibratedWhite: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 1 : 0, alpha: 0.05)
     }
 
-    static func parse(_ source: String, url: URL, title: String?, lineOffset: Int) throws -> NSAttributedString {
-        let lines = url.previewLines(after: lineOffset)
+    static func parse(_ note: NoteFile, url: URL, title: String?) throws -> NSAttributedString {
+        let source = note.body
+        let lines = url.previewLines(after: note.lineOffset)
         let options = AttributedString.MarkdownParsingOptions(
-            appliesSourcePositionAttributes: !lines.isEmpty || source.contains("[!")
+            appliesSourcePositionAttributes: !lines.isEmpty || source.contains("[")
         )
         let baseURL = URL(fileURLWithPath: url.path).deletingLastPathComponent()
         let parsed = try AttributedString(markdown: source, options: options, baseURL: baseURL)
@@ -385,14 +426,30 @@ private enum MarkdownDocument {
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style
             ]
-            let paragraph = NSMutableAttributedString(string: marker, attributes: attributes)
+            var text = alert?.body ?? parsed[range]
+            let paragraph = NSMutableAttributedString()
+            let task = marker.isEmpty ? nil : TaskCheckbox(&text, note: note)
+            if let task {
+                let cell = NSTextAttachmentCell(imageCell: task.image)
+                let attachment = NSTextAttachment()
+                attachment.attachmentCell = cell
+                paragraph.append(NSAttributedString(string: "\t\u{FFFC}\t", attributes: attributes))
+                paragraph.addAttributes([
+                    .attachment: attachment, .cursor: NSCursor.pointingHand, .baselineOffset: font.descender
+                ], range: NSRange(location: 1, length: 1))
+            } else {
+                paragraph.append(NSAttributedString(string: marker, attributes: attributes))
+            }
             alert?.appendHeading(to: paragraph, font: font, source: source, lines: lines)
             if leaf.kind != .thematicBreak {
-                appendInline(alert?.body ?? parsed[range], to: paragraph, font: font, attributes: attributes,
+                appendInline(text, to: paragraph, font: font, attributes: attributes,
                              source: source, lines: lines)
             }
             if !paragraph.string.hasSuffix("\n") {
                 paragraph.append(NSAttributedString(string: "\n", attributes: attributes))
+            }
+            if let task {
+                paragraph.addAttribute(.taskCheckbox, value: task, range: NSRange(location: 0, length: paragraph.length))
             }
             document.append(paragraph)
         }
@@ -502,6 +559,24 @@ private struct MarkdownContent: NSViewRepresentable {
         var document: NSAttributedString?
         var openURL: OpenURLAction?
 
+        func textView(_ textView: NSTextView, clickedOn cell: NSTextAttachmentCellProtocol,
+                      in cellFrame: NSRect, at charIndex: Int) {
+            guard let cell = cell as? NSTextAttachmentCell, let document,
+                  let layout = textView.layoutManager else { return }
+            var range = NSRange()
+            let fullRange = NSRange(location: 0, length: document.length)
+            guard let task = document.attribute(.taskCheckbox, at: charIndex,
+                                                longestEffectiveRange: &range, in: fullRange) as? TaskCheckbox else { return }
+            do {
+                try task.note.toggleTask(at: task.offset)
+                cell.image = task.image
+                task.updateColor(in: layout, range: range)
+                textView.setNeedsDisplay(cellFrame)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             guard let url = link as? URL, let openURL else { return false }
             openURL(url)
@@ -584,6 +659,9 @@ private struct MarkdownContent: NSViewRepresentable {
         view.scrollToBeginningOfDocument(nil)
         guard let layout = view.layoutManager else { return }
         let fullRange = NSRange(location: 0, length: document.length)
+        document.enumerateAttribute(.taskCheckbox, in: fullRange) { value, range, _ in
+            (value as? TaskCheckbox)?.updateColor(in: layout, range: range)
+        }
         var first: Int?
         document.enumerateAttribute(.previewHighlight, in: fullRange) { value, range, _ in
             guard value != nil else { return }
@@ -707,12 +785,25 @@ private enum FrontmatterParser {
     }
 }
 
-private enum NoteFile {
-    static func load(path: String) throws -> (body: String, metadata: [MetadataField], lineOffset: Int) {
-        let source = try String(contentsOfFile: path, encoding: .utf8)
+private final class NoteFile {
+    private let url: URL
+    private(set) var data: Data
+    let body: String
+    let metadata: [MetadataField]
+    let lineOffset: Int
+
+    init(path: String) throws {
+        url = URL(fileURLWithPath: path)
+        data = try Data(contentsOf: url)
+        guard let source = String(data: data, encoding: .utf8) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
+        }
         let lines = source.components(separatedBy: "\n")
         guard lines.first?.trimmingCharacters(in: .whitespacesAndNewlines) == "---" else {
-            return (source, [], 0)
+            body = source
+            metadata = []
+            lineOffset = 0
+            return
         }
         guard let end = lines.dropFirst().firstIndex(where: {
             let line = $0.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -722,8 +813,22 @@ private enum NoteFile {
         }
 
         let yaml = lines[1..<end].joined(separator: "\n")
-        let body = lines.dropFirst(end + 1).joined(separator: "\n")
-        return (body, try FrontmatterParser.parse(yaml), end + 1)
+        body = lines.dropFirst(end + 1).joined(separator: "\n")
+        metadata = try FrontmatterParser.parse(yaml)
+        lineOffset = end + 1
+    }
+
+    func toggleTask(at offset: Int) throws {
+        let file = try FileHandle(forUpdating: url)
+        defer { try? file.close() }
+        guard try file.readToEnd() == data else {
+            let message = String(localized: "The file has changed. Reopen it before toggling a task.", bundle: .viewer)
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: message])
+        }
+        let marker = data[offset] == UInt8(ascii: " ") ? UInt8(ascii: "x") : UInt8(ascii: " ")
+        try file.seek(toOffset: UInt64(offset))
+        try file.write(contentsOf: [marker])
+        data[offset] = marker
     }
 }
 
@@ -753,9 +858,9 @@ private struct MarkdownPage: View {
         }
         .task(id: url) {
             do {
-                let note = try NoteFile.load(path: url.path)
+                let note = try NoteFile(path: url.path)
                 let pageTitle = title ?? note.metadata.first { $0.key == "title" }?.value
-                content = try MarkdownDocument.parse(note.body, url: url, title: pageTitle, lineOffset: note.lineOffset)
+                content = try MarkdownDocument.parse(note, url: url, title: pageTitle)
                 onMetadata?(note.metadata)
                 errorMessage = nil
             } catch {

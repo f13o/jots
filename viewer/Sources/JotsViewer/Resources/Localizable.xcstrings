@@ -181,6 +181,26 @@
         }
       }
     },
+    "Mark complete" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar como completada"
+          }
+        }
+      }
+    },
+    "Mark incomplete" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcar como pendiente"
+          }
+        }
+      }
+    },
     "Metadata" : {
       "localizations" : {
         "es" : {
@@ -307,6 +327,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Etiquetas (%lld)"
+          }
+        }
+      }
+    },
+    "The file has changed. Reopen it before toggling a task." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo ha cambiado. Vuelve a abrirlo antes de cambiar el estado de una tarea."
           }
         }
       }

@@ -179,6 +179,10 @@ Filter** to return to projects and **Reload** to pick up changes to the index.
 Right-click a note in the sidebar and choose **Copy File Path** to copy its
 absolute path.
 
+In a note or Markdown preview, click a task checkbox to update the file
+immediately. The viewer recognizes `- [ ]`, `- [x]` and `- [X]` and changes
+only the character between the brackets.
+
 The viewer renders GitHub alerts in notes and Markdown previews. Start a quote
 with `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, or `> [!CAUTION]`.
 Put the body on the next quoted line. Text after the marker on the same line
