@@ -20,7 +20,7 @@ const jotsDir = ".jots"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: jots <command> [args]\n\ncommands:\n  new      create a note from a template\n  add      index an existing note\n  mv       move/rename a note\n  ls       list indexed notes (-p projects, -t tags, -re pattern, --lint)\n  lint     check notes in the current project or at a path\n  prune    remove stale entries from the index\n  reindex  re-index notes at a given path")
+		fmt.Fprintln(os.Stderr, "usage: jots <command> [args]\n\ncommands:\n  new        create a note from a template\n  add        index an existing note\n  mv         move/rename a note\n  archive    hide a note from active listings\n  unarchive  restore an archived note\n  ls         list active notes (--archived, --all, -p projects, -t tags, -re pattern, --lint)\n  lint       check notes in the current project or at a path\n  prune      remove stale entries from the index\n  reindex    re-index notes at a given path")
 		os.Exit(1)
 	}
 
@@ -31,6 +31,8 @@ func main() {
 		cmdAdd(os.Args[2:])
 	case "mv":
 		cmdMv(os.Args[2:])
+	case "archive", "unarchive":
+		cmdArchive(os.Args[1], os.Args[2:])
 	case "ls":
 		cmdLs(os.Args[2:], os.Stdout)
 	case "lint":
@@ -225,13 +227,43 @@ func cmdMv(args []string) {
 	fmt.Println(displayPath(dst, home))
 }
 
+func cmdArchive(command string, args []string) {
+	if len(args) != 1 {
+		fatal("usage: jots %s <path>", command)
+	}
+	path, err := filepath.Abs(args[0])
+	if err != nil {
+		fatal("invalid path: %v", err)
+	}
+
+	home, _ := os.UserHomeDir()
+	index := loadIndex(home)
+	archived := command == "archive"
+	for i, entry := range index {
+		if entry.Path == path {
+			if entry.Archived != archived {
+				index[i].Archived = archived
+				saveIndex(home, index)
+			}
+			fmt.Println(displayPath(path, home))
+			return
+		}
+	}
+	fatal("not indexed: %s", path)
+}
+
 func cmdLs(args []string, out io.Writer) {
 	fs := flag.NewFlagSet("ls", flag.ExitOnError)
 	pattern := fs.String("re", "", "")
 	projects := fs.String("p", "", "")
 	tags := fs.String("t", "", "")
+	archived := fs.Bool("archived", false, "list only archived notes")
+	all := fs.Bool("all", false, "include archived notes")
 	lint := fs.Bool("lint", false, "annotate notes with frontmatter issues")
 	fs.Parse(args)
+	if *archived && *all {
+		fatal("cannot combine --archived and --all")
+	}
 	if len(fs.Args()) > 0 {
 		fatal("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
@@ -269,6 +301,9 @@ func cmdLs(args []string, out io.Writer) {
 	changed := false
 	for i := range index {
 		e := &index[i]
+		if !*all && e.Archived != *archived {
+			continue
+		}
 		if re != nil && !re.MatchString(e.Path) && !re.MatchString(e.Title) && !re.MatchString(e.Project) {
 			continue
 		}
@@ -377,6 +412,7 @@ type indexEntry struct {
 	Project  string   `json:"project"`
 	Title    string   `json:"title"`
 	Created  string   `json:"created"`
+	Archived bool     `json:"archived,omitempty"`
 	Root     string   `json:"root,omitempty"`
 	Tags     []string `json:"tags,omitempty"`
 	Modified int64    `json:"modified,omitempty"`

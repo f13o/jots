@@ -49,7 +49,7 @@ Every document you crate with jot is mapped into the Jot Index (`~/.jots/index.j
 you can find later and tidy up as you need:
 
 ```text
-jots ls             # list indexed notes
+jots ls             # list active notes
 
 jots add            # index an existing note
 jots mv             # move/rename a note
@@ -65,7 +65,7 @@ jots ls -t learning,specs           # either tag
 jots ls -p afp,iam -t learning,specs # either project and either tag
 ```
 
-Without a filter, `jots ls` includes every indexed note. Outside a Git repository,
+Without a filter, `jots ls` includes every active note. Outside a Git repository,
 the note's parent directory is its project root. Tags use a comma-separated
 frontmatter value, such as `tags: learning, specs`. Each tag must contain letters,
 numbers, spaces, `_`, or `-`; empty and duplicate tags are invalid. Spaces are
@@ -84,6 +84,22 @@ filename that does not already exist; `jots mv` can replace an existing file.
 In case you forget to use `jots mv` and moved a file with the UNIX command, you can
 always re-add them with `jots add` and then `jots prune` to remove stales from the
 index.
+
+### Archive notes
+
+Archiving is personal. It sets a flag in `~/.jots/index.json` and leaves the
+Markdown file and its links untouched.
+
+```text
+jots archive jots/meeting.md
+jots ls --archived          # archived notes only
+jots ls --all               # active and archived notes
+jots unarchive jots/meeting.md
+```
+
+Both listing options work with project, tag, regex and lint filters.
+`jots mv` preserves archive status. If you remove the index entry and add the
+file again, it starts as active.
 
 ## Lint notes
 
@@ -149,12 +165,15 @@ by default; set `DEVELOPER_DIR` if Xcode is installed elsewhere.
 
 ## macOS viewer
 
-Run the read-only SwiftUI viewer with `cd viewer && swift run JotsViewer` (macOS 14 or
+Run the SwiftUI viewer with `cd viewer && swift run JotsViewer` (macOS 14 or
 newer). The viewer follows your macOS language preferences and supports English
 and Spanish, with English as the fallback.
 
-The viewer groups existing files from `~/.jots/index.json` by project and renders
-the selected Markdown note. Select one or more **Tags** in the sidebar to show a
+The viewer groups notes by project. Switch between **Active** and **Archived**
+in the sidebar. Right-click a note to **Archive** or **Unarchive** it. Links to
+archived notes still open in the preview.
+
+Select one or more **Tags** in the sidebar to show a
 group for each selected tag. Notes appear in every matching group. Use **Clear
 Filter** to return to projects and **Reload** to pick up changes to the index.
 Right-click a note in the sidebar and choose **Copy File Path** to copy its

@@ -17,6 +17,7 @@ private struct IndexEntry: Decodable {
     let path: String
     let title: String?
     let tags: [String]?
+    let archived: Bool?
 }
 
 private struct NoteEntry: Identifiable, Hashable {
@@ -35,19 +36,30 @@ private struct NoteGroup: Identifiable, Equatable {
 }
 
 private struct NoteIndex {
+    private static let indexURL = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".jots/index.json")
     var projects: [NoteGroup] = []
     var tags: [NoteGroup] = []
 
-    static func load() throws -> NoteIndex {
+    static func setArchived(_ archived: Bool, path: String) throws {
+        let data = try Data(contentsOf: indexURL)
+        guard var entries = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        guard let index = entries.firstIndex(where: { $0["path"] as? String == path }) else { return }
+        entries[index]["archived"] = archived ? true : nil
+        let updated = try JSONSerialization.data(withJSONObject: entries, options: [.prettyPrinted, .withoutEscapingSlashes])
+        try updated.write(to: indexURL, options: .atomic)
+    }
+
+    static func load(archived: Bool) throws -> NoteIndex {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let indexURL = URL(fileURLWithPath: home).appending(path: ".jots/index.json")
         guard FileManager.default.fileExists(atPath: indexURL.path) else { return NoteIndex() }
         let entries = try JSONDecoder().decode([IndexEntry].self, from: Data(contentsOf: indexURL))
         var projects: [String: [NoteEntry]] = [:]
         var tags: [String: [NoteEntry]] = [:]
         var seen: Set<String> = []
 
-        for entry in entries {
+        for entry in entries where (entry.archived ?? false) == archived {
             let path = entry.path
             var isDirectory: ObjCBool = false
             guard seen.insert(path).inserted,
@@ -865,6 +877,7 @@ private struct NoteDetail: View {
 
 private struct ContentView: View {
     @State private var index = NoteIndex()
+    @State private var showsArchive = false
     @State private var selectedTags: Set<String> = []
     @State private var showsTagFilter = false
     @State private var collapsedGroups: Set<String> = []
@@ -952,6 +965,17 @@ private struct ContentView: View {
                             .tag(note)
                             .help(note.path)
                             .contextMenu {
+                                let action = showsArchive
+                                    ? String(localized: "Unarchive", bundle: .viewer)
+                                    : String(localized: "Archive", bundle: .viewer)
+                                Button(action, systemImage: showsArchive ? "tray.and.arrow.up" : "archivebox") {
+                                    do {
+                                        try NoteIndex.setArchived(!showsArchive, path: note.path)
+                                        reload()
+                                    } catch {
+                                        NSAlert(error: error).runModal()
+                                    }
+                                }
                                 Button(String(localized: "Copy File Path", bundle: .viewer), systemImage: "doc.on.doc") {
                                     copyToClipboard(note.path)
                                 }
@@ -963,7 +987,18 @@ private struct ContentView: View {
                 }
             }
             .listStyle(.sidebar)
-            .safeAreaInset(edge: .top, spacing: 0) { tagFilter }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    Picker("Jots", selection: $showsArchive) {
+                        Text("Active", bundle: .viewer).tag(false)
+                        Text("Archived", bundle: .viewer).tag(true)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .padding([.top, .horizontal], 12)
+                    tagFilter
+                }
+            }
             .navigationTitle("Jots")
             .toolbar {
                 Button(String(localized: "Reload", bundle: .viewer), systemImage: "arrow.clockwise", action: reload)
@@ -978,6 +1013,8 @@ private struct ContentView: View {
                     systemImage: "exclamationmark.triangle",
                     description: Text(errorMessage)
                 )
+            } else if groups.isEmpty && showsArchive {
+                ContentUnavailableView(String(localized: "No archived notes", bundle: .viewer), systemImage: "archivebox")
             } else if groups.isEmpty {
                 ContentUnavailableView(
                     String(localized: "No indexed notes", bundle: .viewer),
@@ -990,6 +1027,7 @@ private struct ContentView: View {
         }
         .frame(minWidth: 760, minHeight: 500)
         .onAppear(perform: reload)
+        .onChange(of: showsArchive) { reload() }
         .onChange(of: groups) {
             guard let selection else { return }
             let matches = groups.flatMap(\.notes).filter { $0.path == selection.path }
@@ -999,7 +1037,7 @@ private struct ContentView: View {
 
     private func reload() {
         do {
-            index = try NoteIndex.load()
+            index = try NoteIndex.load(archived: showsArchive)
             selectedTags.formIntersection(index.tags.map(\.id))
             errorMessage = nil
         } catch {

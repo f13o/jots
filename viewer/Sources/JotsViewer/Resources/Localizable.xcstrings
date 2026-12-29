@@ -1,6 +1,36 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Active" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activas"
+          }
+        }
+      }
+    },
+    "Archive" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivar"
+          }
+        }
+      }
+    },
+    "Archived" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivadas"
+          }
+        }
+      }
+    },
     "Cannot open file" : {
       "localizations" : {
         "es" : {
@@ -161,6 +191,16 @@
         }
       }
     },
+    "No archived notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay notas archivadas"
+          }
+        }
+      }
+    },
     "No indexed notes" : {
       "localizations" : {
         "es" : {
@@ -287,6 +327,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Consejo"
+          }
+        }
+      }
+    },
+    "Unarchive" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desarchivar"
           }
         }
       }
