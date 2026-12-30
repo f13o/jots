@@ -81,9 +81,17 @@ must already exist. The index follows the moved file, and the file can then be
 tracked by Git according to the project's ignore rules. Choose a destination
 filename that does not already exist; `jots mv` can replace an existing file.
 
-In case you forget to use `jots mv` and moved a file with the UNIX command, you can
-always re-add them with `jots add` and then `jots prune` to remove stales from the
-index.
+After moving a file or directory outside Jots, give the old and new paths
+explicitly. Preview the changes first with `-dry`.
+
+```text
+jots reindex -dry ~/ws/a ~/ws/w/a
+jots reindex ~/ws/a ~/ws/w/a
+```
+
+This updates only indexed paths, project locations and roots. It keeps tags,
+titles, timestamps and archive status. It leaves the index untouched if an
+old note still exists or a destination is missing or already indexed.
 
 ### Archive notes
 

@@ -20,7 +20,7 @@ const jotsDir = ".jots"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: jots <command> [args]\n\ncommands:\n  new        create a note from a template\n  add        index an existing note\n  mv         move/rename a note\n  archive    hide a note from active listings\n  unarchive  restore an archived note\n  ls         list active notes (--archived, --all, -p projects, -t tags, -re pattern, --lint)\n  lint       check notes in the current project or at a path\n  prune      remove stale entries from the index\n  reindex    re-index notes at a given path")
+		fmt.Fprintln(os.Stderr, "usage: jots <command> [args]\n\ncommands:\n  new        create a note from a template\n  add        index an existing note\n  mv         move/rename a note\n  archive    hide a note from active listings\n  unarchive  restore an archived note\n  ls         list active notes (--archived, --all, -p projects, -t tags, -re pattern, --lint)\n  lint       check notes in the current project or at a path\n  prune      remove stale entries from the index\n  reindex    update indexed paths after a move")
 		os.Exit(1)
 	}
 
@@ -38,6 +38,10 @@ func main() {
 	case "lint":
 		if cmdLint(os.Args[2:], os.Stdout) {
 			os.Exit(1)
+		}
+	case "reindex":
+		if err := cmdReindex(os.Args[2:]); err != nil {
+			fatal("%v", err)
 		}
 	case "prune":
 		cmdPrune(os.Args[2:])
